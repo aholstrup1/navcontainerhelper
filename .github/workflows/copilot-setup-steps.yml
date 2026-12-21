@@ -9,6 +9,21 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Provide Node for the report uploader
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.12.0'
+          package-manager-cache: false
+      - name: Provision the pinned report upload client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $client = Join-Path $env:RUNNER_TEMP 'bc-repro-upload-v7.0.2.mjs'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/actions/upload-artifact/cf430e030ddbb5b0abf93d22962f4752f3646cd9/dist/upload/index.js' -OutFile $client
+          if ((Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash -ne 'C0E58B240360573E6D6C82EA1BB22DEFF4F85883E00211A52BD27822C3A22617') {
+            throw 'Unexpected upload-artifact v7.0.2 bundle.'
+          }
+          node --check $client
       - name: Provide BcContainerHelper for the agent
         shell: pwsh
         run: |
