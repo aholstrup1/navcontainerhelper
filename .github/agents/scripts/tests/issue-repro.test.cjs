@@ -71,7 +71,7 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
     },
   };
   await publish({ github, context }, { REPORT_REASON: 'auth', REPRO_RESULT: 'success' });
-  assert.match(comments[1].body, /\*\*Blocked — not tested\*\*.*Copilot inference credential/s);
+  assert.match(comments[1].body, /\*\*Blocked — not tested\*\*.*workflow token/s);
   await publish({ github, context }, { REPORT_DATA: encode(report), REPRO_RESULT: 'success' });
   assert.equal(artifacts.length, 2);
   assert.equal(comments.length, 2);

@@ -6,7 +6,7 @@ const name = 'Reproduction findings';
 const bot = 'github-actions[bot]';
 const titles = { reproduced: 'Issue reproduced', 'no-repro': 'No repro on this configuration', blocked: 'Blocked — not tested' };
 const reasons = {
-  auth: 'No Copilot inference credential is configured for this workflow.',
+  auth: 'The workflow token was unavailable or Copilot CLI reported an authorization error.',
   cli: 'The Copilot CLI did not complete successfully; no validated observation is available.',
   unsafe: 'This request is outside the functional reproduction scope.',
   large: 'The issue and follow-ups exceed the bounded input size.',
@@ -44,7 +44,7 @@ function blocked(reason) {
   return { verdict: 'blocked', summary: reasons[reason] || reasons.invalid,
     configuration: 'Not verified.', action: 'No validated execution of the target operation.',
     expected: 'A completed functional comparison.', observed: 'No trustworthy comparison available.',
-    evidence: 'Workflow status only.', next: reason === 'auth' ? 'Configure the documented Copilot Requests secret, then reapply the label.' : 'Review the workflow status and the scope or missing prerequisite before retrying.',
+    evidence: 'Workflow status only.', next: reason === 'auth' ? 'Check workflow token permissions and Copilot access or billing policy before reapplying the label.' : 'Review the workflow status and the scope or missing prerequisite before retrying.',
     differences: 'Not applicable.', assumptions: 'None' };
 }
 
