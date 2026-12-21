@@ -1,0 +1,82 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { decode, format, intake, publish } = require('../issue-repro.cjs');
+
+const report = { verdict: 'reproduced', summary: 'One path produced two warnings.', configuration: 'Synthetic Windows fixture.',
+  action: 'Ran the helper once.', expected: 'One warning.', observed: 'Two warnings.', evidence: 'Both fragments matched.',
+  next: 'Test the single-path branch.', differences: 'None', assumptions: 'None' };
+const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
+const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 } } };
+
+test('only complete reports can yield a tested verdict; missing auth, failures and sensitive input block', () => {
+  for (const verdict of ['reproduced', 'no-repro', 'blocked']) {
+    const r = decode(encode({ ...report, verdict }), '', 'success');
+    assert.equal(r.verdict, verdict);
+    assert.match(format(r).body, /## Assumptions\n\n```text\nNone\n```$/);
+  }
+  for (const [data, reason, result] of [
+    ['', 'auth', 'success'], [encode(report), '', 'failure'], ['invalid', '', 'success'],
+    [encode({ ...report, observed: '' }), '', 'success'], [encode({ ...report, evidence: 'token=synthetic' }), '', 'success'],
+    [encode({ ...report, summary: 'See other/repository#11' }), '', 'success'],
+  ]) assert.equal(decode(data, reason, result).verdict, 'blocked');
+});
+
+test('unsafe issue content never advances to the agent', async () => {
+  const outputs = {};
+  const github = { rest: { issues: { get: async () => ({ data: { title: 'Security vulnerability', body: '', labels: [] } }) } },
+    paginate: { iterator: async function* () { yield { data: [] }; } } };
+  await intake({ github, context, core: { setOutput(k, v) { outputs[k] = v; } } });
+  assert.deepEqual(outputs, { reason: 'unsafe' });
+});
+
+test('intake preserves issue text as data and filters only marked workflow-bot followups', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-repro-test-'));
+  const old = process.env.RUNNER_TEMP;
+  process.env.RUNNER_TEMP = tmp;
+  t.after(() => {
+    if (old === undefined) delete process.env.RUNNER_TEMP; else process.env.RUNNER_TEMP = old;
+    fs.unlinkSync(path.join(tmp, 'repro-input.json'));
+    fs.rmdirSync(tmp);
+  });
+  const marked = '<!-- fork-request-repro:v1 -->\nprevious verdict';
+  const issue = { title: 'Comma in a filename', body: 'Literal $($env:example) text.', labels: [] };
+  const github = { rest: { issues: { get: async () => ({ data: issue }) } }, paginate: { iterator: async function* () {
+    yield { data: [{ body: marked, user: { login: 'github-actions[bot]' } }] };
+    yield { data: [{ body: marked, user: { login: 'reporter' } }, { body: 'Second observation.' }] };
+  } } };
+  const outputs = {};
+  await intake({ github, context, core: { setOutput(k, v) { outputs[k] = v; } } });
+  assert.deepEqual(outputs, { ready: 'true' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'repro-input.json'))),
+    { title: issue.title, body: issue.body, followups: [marked, 'Second observation.'] });
+});
+
+test('publish and retry update only the bot-owned artifact and marked bot comment', async () => {
+  const marker = '<!-- fork-request-repro:v1 -->';
+  const comments = [{ id: 8, user: { login: 'someone' }, body: marker + '\nmanual' }];
+  const artifacts = [{ number: 3, name: 'Reproduction findings', creator: { login: 'someone' }, body: marker + '\nmanual' }];
+  const link = 'https://github.com/aholstrup1/navcontainerhelper/issues/5/artifacts/4';
+  const github = {
+    paginate: async () => comments,
+    rest: { issues: { listComments() {}, createComment: async p => comments.push({ ...p, user: { login: 'github-actions[bot]' }, id: 9 }),
+      updateComment: async p => { assert.equal(p.comment_id, 9); comments[1].body = p.body; } } },
+    request: async (route, p) => {
+      if (route.startsWith('GET')) return { data: artifacts };
+      if (route.startsWith('POST')) artifacts.push({ ...p, creator: { login: 'github-actions[bot]' }, number: 4, html_url: link });
+      else { assert.equal(p.artifact_number, 4); artifacts[1].body = p.body; }
+      return { data: artifacts[1] };
+    },
+  };
+  await publish({ github, context }, { REPORT_REASON: 'auth', REPRO_RESULT: 'success' });
+  assert.match(comments[1].body, /\*\*Blocked — not tested\*\*.*Copilot inference credential/s);
+  await publish({ github, context }, { REPORT_DATA: encode(report), REPRO_RESULT: 'success' });
+  assert.equal(artifacts.length, 2);
+  assert.equal(comments.length, 2);
+  assert.match(comments[1].body, /^\s*<!-- fork-request-repro:v1 -->\n\*\*Issue reproduced\*\*\n\n\*\*Summary:\*\* One path produced two warnings\.\n\n\*\*Detailed findings:\*\*/);
+  assert.ok(comments[1].body.endsWith(`(${link})`));
+  assert.equal(comments[0].body, marker + '\nmanual');
+  assert.equal(artifacts[0].body, marker + '\nmanual');
+});
