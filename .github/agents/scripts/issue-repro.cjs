@@ -4,13 +4,18 @@ const path = require('node:path');
 const marker = '<!-- fork-request-repro:v1 -->';
 const name = 'Reproduction findings';
 const bot = 'github-actions[bot]';
-const titles = { reproduced: 'Issue reproduced', 'no-repro': 'No repro on this configuration', blocked: 'Blocked — not tested' };
+const titles = { reproduced: 'Issue reproduced', 'no-repro': 'No repro on this configuration', blocked: 'Blocked — not tested', unavailable: 'Report unavailable' };
 const reasons = {
   auth: 'The workflow token was unavailable or Copilot CLI reported an authorization error.',
   cli: 'The Copilot CLI did not complete successfully; no validated observation is available.',
   unsafe: 'This request is outside the functional reproduction scope.',
   large: 'The issue and follow-ups exceed the bounded input size.',
-  invalid: 'No complete, publishable report was returned; no reproduction verdict is available.',
+  missing: 'The publisher received no report payload.',
+  size: 'The report exceeded the transport size limit.',
+  safety: 'The producer withheld the report after a safety check.',
+  encoding: 'The report transport encoding was invalid.',
+  json: 'The CLI response was not a single JSON report.',
+  schema: 'The report did not match the required object or verdict.',
   setup: 'The read-only job did not finish normally; setup, execution, or its time budget blocked a verdict.',
 };
 const fields = { configuration: 'Configuration', action: 'Action', expected: 'Expected', observed: 'Observed', evidence: 'Evidence', next: 'Next step', differences: 'Known differences', assumptions: 'Assumptions' };
@@ -40,28 +45,40 @@ async function intake({ github, context, core }) {
   core.setOutput('ready', 'true');
 }
 
-function blocked(reason) {
-  return { verdict: 'blocked', summary: reasons[reason] || reasons.invalid,
-    configuration: 'Not verified.', action: 'No validated execution of the target operation.',
+function failure(reason, detail) {
+  const skipped = reason === 'unsafe' || reason === 'large';
+  return { verdict: skipped ? 'blocked' : 'unavailable', summary: detail || (Object.hasOwn(reasons, reason) ? reasons[reason] : reasons.missing),
+    configuration: 'Not verified.', action: skipped ? 'Preflight stopped before invoking the agent.' : 'Whether the target operation ran is unknown.',
     expected: 'A completed functional comparison.', observed: 'No trustworthy comparison available.',
     evidence: 'Workflow status only.', next: reason === 'auth' ? 'Check workflow token permissions and Copilot access or billing policy before reapplying the label.' : 'Review the workflow status and the scope or missing prerequisite before retrying.',
     differences: 'Not applicable.', assumptions: 'None' };
 }
 
 function decode(encoded, reason, result) {
-  if (result !== 'success') return blocked('setup');
-  if (reason || !encoded || encoded.length > 33000) return blocked(reason);
+  if (result !== 'success') return failure('setup');
+  if (reason || !encoded) return failure(reason || 'missing');
+  if (encoded.length > 33000) return failure('size');
   try {
-    const r = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
-    if (!Object.hasOwn(titles, r.verdict)) return blocked('invalid');
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.toString('base64') !== encoded) return failure('encoding');
+    let text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
+    // Accept one enclosing JSON fence, never search prose/tool output for a verdict.
+    const fence = /^```json[ \t]*\r?\n([\s\S]*)\r?\n```$/i.exec(text);
+    if (fence) text = fence[1].trim();
+    if (!text.startsWith('{') || !text.endsWith('}')) return failure(null, 'The CLI response had an unexpected outer format; a single JSON object was required.');
+    const r = JSON.parse(text);
+    if (!r || typeof r !== 'object' || !['reproduced','no-repro','blocked'].includes(r.verdict) ||
+        Object.keys(r).some(k => k !== 'verdict' && k !== 'summary' && !Object.hasOwn(fields, k))) return failure('schema');
     for (const key of ['summary', ...Object.keys(fields)]) {
+      if (typeof r[key] === 'string') r[key] = r[key].replace(/\r\n/g, '\n');
       const s = r[key];
-      if (typeof s !== 'string' || !s.trim() || s.length > (key === 'summary' ? 350 : 4000) ||
-          /[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|```|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s) ||
-          (key === 'summary' && /[\r\n<>`[\]]/.test(s))) return blocked('invalid');
+      if (typeof s !== 'string' || !s.trim()) return failure(null, `The ${key} field was missing, empty, or not text.`);
+      if (s.length > (key === 'summary' ? 350 : 4000)) return failure(null, `The ${key} field exceeded its length limit.`);
+      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|```|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure(null, `The ${key} field failed the publication safety check.`);
+      if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure(null, 'The summary was not a plain-text sentence.');
     }
     return r;
-  } catch { return blocked('invalid'); }
+  } catch { return failure('json'); }
 }
 
 function format(r) {

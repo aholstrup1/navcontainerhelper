@@ -11,7 +11,7 @@ const report = { verdict: 'reproduced', summary: 'One path produced two warnings
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 } } };
 
-test('only complete reports can yield a tested verdict; missing auth, failures and sensitive input block', () => {
+test('only complete reports yield a verdict; failing or rejected reports do not infer execution status', () => {
   for (const verdict of ['reproduced', 'no-repro', 'blocked']) {
     const r = decode(encode({ ...report, verdict }), '', 'success');
     assert.equal(r.verdict, verdict);
@@ -21,7 +21,31 @@ test('only complete reports can yield a tested verdict; missing auth, failures a
     ['', 'auth', 'success'], [encode(report), '', 'failure'], ['invalid', '', 'success'],
     [encode({ ...report, observed: '' }), '', 'success'], [encode({ ...report, evidence: 'token=synthetic' }), '', 'success'],
     [encode({ ...report, summary: 'See other/repository#11' }), '', 'success'],
-  ]) assert.equal(decode(data, reason, result).verdict, 'blocked');
+  ]) {
+    const r = decode(data, reason, result);
+    assert.equal(r.verdict, 'unavailable');
+    assert.match(r.action, /unknown/);
+  }
+  assert.equal(decode('', 'unsafe', 'success').verdict, 'blocked');
+});
+
+test('accepts a complete JSON envelope and CRLF details, rejects mixed output and unsafe fields without echoing them', () => {
+  const raw = s => Buffer.from(s).toString('base64');
+  const fenced = '```json\r\n' + JSON.stringify({ ...report, evidence: 'First warning.\r\nSecond warning.' }) + '\r\n```';
+  assert.equal(decode(raw(fenced), '', 'success').evidence, 'First warning.\nSecond warning.');
+  for (const [encoded, expected] of [
+    [raw('progress\n' + fenced), 'unexpected outer format'],
+    [raw(JSON.stringify(report) + '\n' + JSON.stringify(report)), 'single JSON report'],
+    [encode({ ...report, assumptions: [] }), 'assumptions field was missing, empty, or not text'],
+    [encode({ ...report, summary: '`synthetic`' }), 'plain-text sentence'],
+    [encode({ ...report, action: 'C:\\private-synthetic\\file' }), 'action field failed the publication safety check'],
+    [encode({ ...report, ignored: 'unexpected' }), 'required object or verdict'],
+  ]) {
+    const r = decode(encoded, '', 'success');
+    assert.equal(r.verdict, 'unavailable');
+    assert.ok(r.summary.includes(expected));
+    assert.doesNotMatch(format(r).body, /private-synthetic|`synthetic`/);
+  }
 });
 
 test('unsafe issue content never advances to the agent', async () => {
@@ -71,7 +95,7 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
     },
   };
   await publish({ github, context }, { REPORT_REASON: 'auth', REPRO_RESULT: 'success' });
-  assert.match(comments[1].body, /\*\*Blocked — not tested\*\*.*workflow token/s);
+  assert.match(comments[1].body, /\*\*Report unavailable\*\*.*workflow token/s);
   await publish({ github, context }, { REPORT_DATA: encode(report), REPRO_RESULT: 'success' });
   assert.equal(artifacts.length, 2);
   assert.equal(comments.length, 2);
