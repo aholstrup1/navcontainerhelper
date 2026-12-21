@@ -1,0 +1,19 @@
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+
+jobs:
+  copilot-setup-steps:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - name: Provide BcContainerHelper for the agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name BcContainerHelper -Repository PSGallery -Scope CurrentUser -Force
+          Import-Module BcContainerHelper
+          (Get-Command Get-BCArtifactUrl -Module BcContainerHelper -ErrorAction Stop).Module |
+            Select-Object Name, Version, Path
