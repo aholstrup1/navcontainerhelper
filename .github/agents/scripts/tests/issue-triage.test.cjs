@@ -3,17 +3,28 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decode, intake, publish } = require('../issue-triage.cjs');
+const { decode, formatChecklist, intake, publish } = require('../issue-triage.cjs');
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
-const r = { decision:'triage:approved', reason:'The operation and expected warning are clear.', reply:'Thanks for the example. It gives us a concrete path to check.' };
+const r = { decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:[
+  {field:'Trigger',status:'Provided',detail:'A comma in the app name.',needed:false},
+  {field:'Captured warnings',status:'Missing',detail:'Example only.',needed:false},
+] };
+const missing = {decision:'triage:rejected',reason:'The posting action determines what to test.',rows:[
+  {field:'Posting operation',status:'Missing',detail:'The failing action is not identified.',needed:true},
+  {field:'Helper version',status:'Missing',detail:'',needed:false},
+]};
 const context = {repo:{owner:'aholstrup1',repo:'navcontainerhelper'}, payload:{issue:{number:5},label:{name:'triage:request'}}};
 
 test('only validated triage outcomes and publishable replies are accepted', () => {
-  for (const decision of ['triage:approved','triage:rejected','triage:blocked']) assert.equal(decode(encode({...r,decision})).decision,decision);
-  assert.equal(decode(encode({...r,decision:'triage:blocked',reply:null})).reply,null);
-  for (const data of ['', 'bad', ...[{decision:'repro:request'},{reply:'Your issue is rejected'},{reply:null},{reason:null},{reply:'Hi @user'},{reply:'token=private'}].map(p=>encode({...r,...p}))]) {
+  for (const item of [r,missing,{...r,decision:'triage:blocked',rows:null}]) assert.deepEqual(decode(encode(item)),item);
+  for (const data of ['', 'bad', ...[{decision:'repro:request'},{decision:'triage:rejected'},{rows:null},{reason:null},{rows:missing.rows},{rows:[{...r.rows[0],detail:'token=private'}]},{rows:[{...missing.rows[0],status:'Provided'}]}].map(p=>encode({...r,...p}))]) {
     assert.throws(()=>decode(data));
   }
+});
+
+test('approved checklist has no ask; rejected checklist asks for only actionable missing fields', () => {
+  assert.equal(formatChecklist(r.rows),'* Trigger: Provided. A comma in the app name.\n* Captured warnings: Missing. Example only.');
+  assert.equal(formatChecklist(missing.rows),'* Posting operation: Missing. The failing action is not identified.\n* Helper version: Missing\n\nPlease provide the following missing information:\n\n* Posting operation');
 });
 
 test('snapshot includes human follow-ups only, without labels or previous outcomes', async t => {
@@ -42,8 +53,8 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   await publish({github,context},encode(r));
   assert.deepEqual([...labels],['bug','repro:approved','triage:approved']);
   labels.add('triage:request');
-  await publish({github,context},encode({...r,decision:'triage:rejected',reply:'Which posting operation failed?'}));
+  await publish({github,context},encode(missing));
   assert.equal(comments.length,2); assert.ok(comments[0].body.includes('previous repro'));
-  assert.ok(comments[1].body.endsWith('Which posting operation failed?'));
+  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Posting operation'));
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected']);
 });
