@@ -5,7 +5,10 @@ const { decode } = require('./issue-repro.cjs');
 
 // Load the trusted collector before starting the CLI. Its console streams are
 // neither a source of findings nor a safe place to look for credentials.
-function collect(dir, exitCode, token) {
+function collect(dir, exitCode, token, validate = encoded => {
+  const checked = decode(encoded, '', 'success');
+  return checked.verdict === 'unavailable' ? checked.reason || 'schema' : null;
+}) {
   if (exitCode !== 0) return { reason: 'cli' };
   const file = path.join(dir, 'findings.json');
   let fd;
@@ -27,8 +30,8 @@ function collect(dir, exitCode, token) {
     try { json = JSON.parse(text); } catch { return { reason: 'json' }; }
     if (token && JSON.stringify(json).includes(token)) return { reason: 'safety' };
     const encoded = data.toString('base64');
-    const checked = decode(encoded, '', 'success');
-    if (checked.verdict === 'unavailable') return { reason: checked.reason || 'schema' };
+    const reason = validate(encoded);
+    if (reason) return { reason };
     return { report: encoded };
   } catch (e) {
     return { reason: e.code === 'ENOENT' ? 'missing' : 'file' };

@@ -1,0 +1,75 @@
+name: Requested issue triage
+run-name: Triage request for fork issue ${{ github.event.issue.number }}
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+concurrency:
+  group: request-triage-${{ github.event.label.name }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'triage:request' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      copilot-requests: write
+    outputs:
+      report: ${{ steps.agent.outputs.report }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: intake
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { intake } = require('./.github/agents/scripts/issue-triage.cjs');
+            await intake({ github, context, core });
+      - name: Provide the pinned Copilot CLI
+        if: steps.intake.outputs.ready == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'copilot-cli.zip'
+          Invoke-WebRequest 'https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-win32-x64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '28EFE3638A107A8046AC2CA6EE93D05F1E9FA65051748D2FC0B2D62DF94B3EAE') { throw 'CLI archive checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'triage-cli')
+      - name: Assess snapshot without shell or GitHub tools
+        id: agent
+        if: steps.intake.outputs.ready == 'true'
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'triage-cli') -Recurse -File -Filter copilot.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one pinned CLI executable.' }
+          node .github/agents/scripts/issue-triage.cjs $exe[0].FullName
+          exit $LASTEXITCODE
+
+  publish:
+    needs: triage
+    if: needs.triage.result == 'success' && needs.triage.outputs.report != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish only the validated triage outcome
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          TRIAGE_REPORT: ${{ needs.triage.outputs.report }}
+        with:
+          script: |
+            const { publish } = require('./.github/agents/scripts/issue-triage.cjs');
+            await publish({ github, context });
