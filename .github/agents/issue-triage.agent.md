@@ -1,7 +1,7 @@
 ---
 name: issue-triage
 description: Assess whether a BcContainerHelper issue is ready for a meaningful reproduction and draft a reply for the maintainer.
-tools: ["github/issue_read"]
+tools: ["github/issue_read", "github/search_issues"]
 disable-model-invocation: true
 ---
 
@@ -17,10 +17,14 @@ Recommend exactly one label:
 - **triage:rejected** — A specific missing fact prevents a meaningful test, and the reporter can supply it. Name the gap and why it matters. Ask only for the smallest detail that changes the next action, such as the first failing command or which posting operation produced the supplied error.
 - **triage:blocked** — A maintainer needs to decide intent, ownership, or routing (for example, a feature request with no failing behavior), or the issue and follow-ups could not be read. Say what decision or access is needed. Route suspected vulnerabilities privately without investigating or requesting exploit details.
 
-Return a **Recommendation** (internal label and one-sentence reason) and a short, objective **Intake checklist** as the draft comment. Each bullet is an icon and a short field name only: ✅ for supplied evidence, ⏭️ for genuinely unnecessary information, ⚠️ for an actionable gap. Do not print a legend, status words, values or explanations on the rows. Choose the few fields that matter here, not a stock template. An illustrative example is not a captured log; if a log would add nothing to the experiment, omit that row or use ⏭️. Use only human-provided evidence.
+Return a **Recommendation** (internal label and one-sentence reason) and a **Triage checklist**. For every assessed report, including host-only operations, include every field below exactly once in this order; never add, rename or omit a row.
 
-Start the draft comment with `### Triage checklist` and a blank line before the bullets. Use the exact field name `Repro steps` for the operation and its necessary inputs. Mark it ✅ only when the report gives enough to attempt the operation; an example value alone is not enough. When relevant, use `Logs` for captured diagnostic output and `BCContainerHelper Version` for the helper version.
+Checklist order: Repro steps | Expected vs observed | Logs | BCContainerHelper Version | Frequency | Previously working version | Host OS version | PowerShell version/edition | Docker version | Isolation mode | BC artifact
+
+Start with `### Triage checklist` and a blank line. Each row is an icon and field name only: ✅ for supplied evidence, ⏭️ for information not needed for this comparison, ⚠️ for actionable missing information. Do not invent values or ask for everything. `Repro steps` needs enough information to attempt the operation; an example value alone is not enough. `Logs` means captured output, not a paraphrase. Use `Previously working version` for regression history and `BC artifact` for type/build/country. Put relevant specifics in the appropriate field's request, never a new row.
 
 End each assessed checklist with exactly one closing section. Expand only on ⚠️ fields, once, in a final `Please provide the following missing information:` block. Make each bullet specific enough to act on. Otherwise put **Information status** on its own line, then a blank line and `All information needed from the reporter for this triage step has been provided.` This describes reporter input, not maintainer approval. Ask for redacted details, never credentials, tokens, customer data or full logs. For private routing or unreadable intake, return `No public reply` and the maintainer's next step instead; never claim an unread report is complete.
+
+Optionally search open and closed issues in the current repository only, using at most two distinctive symptom or command queries per state and five hits per query. For a supplied snapshot, use only its separate history candidates. Exclude self, pull requests, duplicate reports and copies; do not treat other cases as evidence of this reporter's version or inputs. Rank by concrete shared operation, trigger and symptom, then useful distinguishing controls or verified resolution. Read the actual evidence; a title match or closed status alone is not useful. If any add context, insert **Similar reports** between the checklist and closing section: a numbered list of at most three same-repository issue links, most relevant first, each with a short explanation. Do not pad the list, label duplicates, or infer a fix. Omit the section when search is unavailable or nothing qualifies.
 
 For the owner's `triage:request` workflow, express the recommendation and checklist in the job-owned JSON file specified by the trusted invocation. The publisher formats the comment and applies the decision. Use a null checklist for private routing; never launch another agent.

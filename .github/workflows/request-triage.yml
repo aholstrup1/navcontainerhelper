@@ -20,6 +20,7 @@ jobs:
       copilot-requests: write
     outputs:
       report: ${{ steps.agent.outputs.report }}
+      candidates: ${{ steps.intake.outputs.candidates }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -69,6 +70,7 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           TRIAGE_REPORT: ${{ needs.triage.outputs.report }}
+          TRIAGE_CANDIDATES: ${{ needs.triage.outputs.candidates }}
         with:
           script: |
             const { publish } = require('./.github/agents/scripts/issue-triage.cjs');

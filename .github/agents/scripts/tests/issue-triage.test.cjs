@@ -3,18 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decode, formatChecklist, intake, publish } = require('../issue-triage.cjs');
+const { decode, formatChecklist, intake, publish, checklist } = require('../issue-triage.cjs');
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const reported = {field:'BCContainerHelper Version',status:'Provided',detail:'',needed:false};
 const versionAsk = {field:'BCContainerHelper Version',status:'Missing',detail:'The helper version used in the failing pipeline run.',needed:true};
-const r = { behaviorBug:true, decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:[
-  {field:'Trigger',status:'Provided',detail:'A comma in the app name.',needed:false},
-  reported,
-] };
-const missing = {behaviorBug:true, decision:'triage:rejected',reason:'The posting action determines what to test.',rows:[
-  {field:'Posting operation',status:'Missing',detail:'Name the transaction that failed to post.',needed:true},
-  reported,
-]};
+const rows = (...overrides) => checklist.map(field => overrides.find(r=>r.field===field) || {field,status:'Not relevant',detail:'',needed:false});
+const r = { behaviorBug:true, decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:rows(
+  {field:'Repro steps',status:'Provided',detail:'A comma in the app name.',needed:false}, reported) };
+const missing = {behaviorBug:true, decision:'triage:rejected',reason:'The posting action determines what to test.',rows:rows(
+  {field:'Repro steps',status:'Missing',detail:'Name the transaction that failed to post.',needed:true}, reported)};
 const context = {repo:{owner:'aholstrup1',repo:'navcontainerhelper'}, payload:{issue:{number:5},label:{name:'triage:request'}}};
 
 test('only validated triage outcomes and publishable replies are accepted', () => {
@@ -25,18 +22,28 @@ test('only validated triage outcomes and publishable replies are accepted', () =
 });
 
 test('approved when the version is supplied in the affected log, or when it still needs asking for', () => {
-  assert.equal(formatChecklist(decode(encode(r)).rows),'### Triage checklist\n\n* ✅ Trigger\n* ✅ BCContainerHelper Version\n\n**Information status**\n\nAll information needed from the reporter for this triage step has been provided.');
-  const pending = decode(encode({...r, rows:[r.rows[0],versionAsk]}));
+  assert.match(formatChecklist(decode(encode(r)).rows),/✅ BCContainerHelper Version[\s\S]*\*\*Information status\*\*/);
+  const pending = decode(encode({...r, rows:rows(r.rows[0],versionAsk)}));
   assert.equal(pending.decision,'triage:approved');
-  assert.equal(formatChecklist(pending.rows),'### Triage checklist\n\n* ✅ Trigger\n* ⚠️ BCContainerHelper Version\n\nPlease provide the following missing information:\n\n* BCContainerHelper Version: The helper version used in the failing pipeline run.');
-  assert.equal(formatChecklist(missing.rows),'### Triage checklist\n\n* ⚠️ Posting operation\n* ✅ BCContainerHelper Version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
+  assert.match(formatChecklist(pending.rows),/⚠️ BCContainerHelper Version[\s\S]*Please provide the following missing information:\n\n\* BCContainerHelper Version: The helper version used in the failing pipeline run\.$/);
+  assert.match(formatChecklist(missing.rows),/⚠️ Repro steps[\s\S]*Please provide the following missing information:\n\n\* Repro steps: Name the transaction that failed to post\.$/);
+});
+
+test('host, container and incomplete intakes render exactly the same ordered fields; no synthesized rows', () => {
+  const expected=['Repro steps','Expected vs observed','Logs','BCContainerHelper Version','Frequency','Previously working version','Host OS version','PowerShell version/edition','Docker version','Isolation mode','BC artifact'];
+  const container=rows(reported,...expected.slice(-5).map(field=>({field,status:'Provided',detail:'',needed:false})));
+  for(const sample of [r,missing,{...r,rows:container}]) {
+    const body=formatChecklist(decode(encode({...sample,rows:[...sample.rows].reverse()})).rows);
+    assert.deepEqual([...body.matchAll(/^\* (?:✅|⏭️|⚠️) (.+)$/gm)].map(m=>m[1]),expected);
+  }
+  for(const invalid of [r.rows.slice(1),[...r.rows,r.rows[0]],r.rows.map((v,i)=>i===1?r.rows[0]:v),r.rows.map((v,i)=>i===1?{...v,field:'Other'}:v)]) assert.throws(()=>decode(encode({...r,rows:invalid})));
 });
 
 test('snapshot includes human follow-ups only, without labels or previous outcomes', async t => {
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'triage-intake-'));
   const old=process.env.RUNNER_TEMP; process.env.RUNNER_TEMP=tmp;
   t.after(()=>{if(old===undefined)delete process.env.RUNNER_TEMP;else process.env.RUNNER_TEMP=old; fs.rmSync(tmp,{recursive:true,force:true});});
-  const github={rest:{issues:{get:async()=>({data:{title:'Title',body:'Body',labels:[context.payload.label,{name:'repro:approved'}]}})}},
+  const github={rest:{search:{issuesAndPullRequests:async()=>({data:{items:[]}})},issues:{get:async()=>({data:{title:'Title',body:'Body',labels:[context.payload.label,{name:'repro:approved'}]}})}},
     paginate:{iterator:async function*(){yield {data:[{user:{type:'Bot'},body:'Other repro used BCCH 6.1.21'},{user:{type:'User'},body:'Failing run log: BcContainerHelper is version 6.1.19'}]};}}};
   await intake({github,context,core:{setOutput:(k,v)=>assert.deepEqual([k,v],['ready','true'])}});
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp,'triage-input.json'))),{title:'Title',body:'Body',followups:['Failing run log: BcContainerHelper is version 6.1.19']});
@@ -60,6 +67,6 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   labels.add('triage:request');
   await publish({github,context},encode(missing));
   assert.equal(comments.length,2); assert.ok(comments[0].body.includes('previous repro'));
-  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.'));
+  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Repro steps: Name the transaction that failed to post.'));
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected']);
 });
