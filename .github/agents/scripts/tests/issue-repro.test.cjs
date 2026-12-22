@@ -40,8 +40,8 @@ test('accepts a complete JSON envelope and CRLF details, rejects mixed output an
     [encode({ ...report, findings: 'C:\\private-synthetic\\file' }), 'findings field failed the publication safety check'],
     [encode({ ...report, findings: 'Some notes.' }), 'Assumptions section'],
     [encode({ ...report, findings: report.findings + '\n## More\n\nText.' }), 'Assumptions section'],
-    [encode({ ...report, findings: '[external](//example.org)' }), 'unsupported Markdown'],
-    [encode({ ...report, findings: '<a href="unsafe">Link</a>' }), 'unsupported Markdown'],
+    [encode({ ...report, findings: '[external](//example.org)' }), 'unsafe link'],
+    [encode({ ...report, findings: '<a href="unsafe">Link</a>' }), 'unsafe link'],
     [encode({ ...report, findings: 'A'.repeat(18001) }), 'length limit'],
     [encode({ ...report, ignored: 'unexpected' }), 'required object or verdict'],
   ]) {
@@ -50,6 +50,14 @@ test('accepts a complete JSON envelope and CRLF details, rejects mixed output an
     assert.ok(r.summary.includes(expected));
     assert.doesNotMatch(format(r).body, /private-synthetic|`synthetic`/);
   }
+});
+
+test('preserves a fenced replay and safely renders placeholder punctuation in surrounding prose', () => {
+  const findings = 'Use the <fixture> below.\n\n```powershell\nGet-Item $files[0]\n```\n\n## Assumptions\n\nNone';
+  const r = decode(encode({ ...report, findings }), '', 'success');
+  assert.equal(r.verdict, 'reproduced');
+  assert.ok(format(r).body.includes('&#60;fixture&#62;'));
+  assert.ok(format(r).body.includes('```powershell\nGet-Item $files[0]\n```'));
 });
 
 test('workflow collects only a fresh validated findings file, irrespective of CLI console content', t => {

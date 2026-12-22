@@ -17,6 +17,10 @@ const reasons = {
   json: 'The findings file did not contain a complete JSON report.',
   file: 'The findings file was unsafe, unreadable, or changed during collection.',
   schema: 'The report did not match the required object or verdict.',
+  assumptions: 'The findings did not end with a nonempty Assumptions section.',
+  markup: 'The findings contained an unsafe link or unsupported Markdown structure.',
+  summary: 'The comment summary was missing, too long, or not plain text.',
+  findings: 'The detailed findings were missing or exceeded the publication limit.',
   setup: 'The read-only job did not finish normally; setup, execution, or its time budget blocked a verdict.',
 };
 const owned = c => c.user?.login === bot && c.body?.startsWith(marker + '\n');
@@ -50,7 +54,7 @@ function failure(reason, detail) {
   const summary = detail || (Object.hasOwn(reasons, reason) ? reasons[reason] : reasons.missing);
   const execution = skipped ? 'Preflight stopped before invoking the agent.' : 'Whether the target operation ran is unknown.';
   const next = reason === 'auth' ? 'Check workflow token permissions and Copilot access or billing policy.' : 'Review the workflow status and the missing prerequisite before retrying.';
-  return { verdict: skipped ? 'blocked' : 'unavailable', summary,
+  return { verdict: skipped ? 'blocked' : 'unavailable', reason, summary,
     findings: `${summary} ${execution}\n\n${next} There is no verified fix handoff.\n\n## Assumptions\n\nNone` };
 }
 
@@ -63,8 +67,8 @@ function decode(encoded, reason, result) {
     if (bytes.toString('base64') !== encoded) return failure('encoding');
     let text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
     // Accept one enclosing JSON fence, never search prose/tool output for a verdict.
-    const fence = /^```json[ \t]*\r?\n([\s\S]*)\r?\n```$/i.exec(text);
-    if (fence) text = fence[1].trim();
+    const envelope = /^```json[ \t]*\r?\n([\s\S]*)\r?\n```$/i.exec(text);
+    if (envelope) text = envelope[1].trim();
     if (!text.startsWith('{') || !text.endsWith('}')) return failure(null, 'The CLI response had an unexpected outer format; a single JSON object was required.');
     const r = JSON.parse(text);
     if (!r || typeof r !== 'object' || !['reproduced','no-repro','blocked'].includes(r.verdict) ||
@@ -72,25 +76,41 @@ function decode(encoded, reason, result) {
     for (const key of ['summary', 'findings']) {
       if (typeof r[key] === 'string') r[key] = r[key].replace(/\r\n/g, '\n');
       const s = r[key];
-      if (typeof s !== 'string' || !s.trim()) return failure(null, `The ${key} field was missing, empty, or not text.`);
-      if (s.length > (key === 'summary' ? 350 : 18000)) return failure(null, `The ${key} field exceeded its length limit.`);
-      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|```|~~~|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure(null, `The ${key} field failed the publication safety check.`);
-      if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure(null, 'The summary was not a plain-text sentence.');
+      if (typeof s !== 'string' || !s.trim()) return failure(key, `The ${key} field was missing, empty, or not text.`);
+      if (s.length > (key === 'summary' ? 350 : 18000)) return failure(key, `The ${key} field exceeded its length limit.`);
+      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure('safety', `The ${key} field failed the publication safety check.`);
+      if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure('summary', 'The summary was not a plain-text sentence.');
     }
     // Keep headings, lists, emphasis and inline code, but not active Markdown,
     // references, raw HTML or character entities supplied by the agent.
-    if (/[<>\[\]]|&(?:#|[a-z][a-z\d]*;)/i.test(r.findings)) return failure(null, 'The findings contained unsupported Markdown.');
-    const [main, assumptions, ...extra] = r.findings.split(/^## Assumptions[ \t]*$/m);
-    if (!main.trim() || !assumptions?.trim() || extra.length || /^ {0,3}(?:#{1,6}(?:\s|$)|[-=]+[ \t]*$)/m.test(assumptions)) {
-      return failure(null, 'The findings must end with a nonempty Assumptions section.');
+    if (/\]\s*(?:\(|\[|:)|<\s*[/!]?[a-z][^>]*(?:\s|\/)[^>]*>|~~~|&(?:#|[a-z][a-z\d]*;)/i.test(r.findings)) return failure('markup');
+    let fence = false, inAssumptions = false, hasAssumption = false, hasMain = false;
+    for (const line of r.findings.split('\n')) {
+      if (/^\s*```/.test(line)) {
+        if (!(fence ? /^``` *$/ : /^```(?:text|powershell|ps1)? *$/i).test(line)) return failure('markup');
+        fence = !fence;
+      } else if (!fence && /^## Assumptions\s*$/.test(line)) {
+        if (inAssumptions || !hasMain) return failure('assumptions');
+        inAssumptions = true;
+      } else if (line.trim()) {
+        if (inAssumptions && !fence && /^ {0,3}(?:#{1,6}(?:\s|$)|[-=]+[ \t]*$)/.test(line)) return failure('assumptions');
+        if (inAssumptions) hasAssumption = true; else hasMain = true;
+      }
     }
+    if (fence || !hasAssumption) return failure('assumptions');
     return r;
   } catch { return failure('json'); }
 }
 
 function format(r) {
   const summary = r.summary.replace(/[\\*_~|!]/g, '\\$&');
-  const body = [marker, `# ${titles[r.verdict]}`, r.findings].join('\n\n');
+  // Neutralize raw HTML, link delimiters and entity references outside literal blocks.
+  let fence = false;
+  const markdown = r.findings.split('\n').map(line => {
+    if (/^```/.test(line)) { fence = !fence; return line; }
+    return fence ? line : line.replace(/[&<>\[\]]/g, ch => `&#${ch.charCodeAt(0)};`);
+  }).join('\n');
+  const body = [marker, `# ${titles[r.verdict]}`, markdown].join('\n\n');
   return { body, summary };
 }
 
