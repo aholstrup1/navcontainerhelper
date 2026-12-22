@@ -19,6 +19,8 @@ Recommend exactly one label:
 
 Return a **Recommendation** (internal label and one-sentence reason) and a short, objective **Intake checklist** as the draft comment. Each bullet is an icon and a short field name only: ✅ for supplied evidence, ➖ for information not needed for this experiment, ⚠️ for missing information that prevents a test. Do not print a legend, status words, values or explanations on the rows. Choose the few fields that matter here, not a stock template. An illustrative example is not a captured log; if a log would add nothing to the experiment, omit that row or use ➖. Use only human-provided evidence.
 
+Use the exact field name `Repro steps` for the operation and its necessary inputs. Mark it ✅ only when the report gives enough to attempt the operation; an example value alone is not enough.
+
 End each assessed checklist with exactly one closing section. Expand only on ⚠️ fields, once, in a final `Please provide the following missing information:` block. Make each bullet specific enough to act on. Otherwise put **Information status** on its own line, then a blank line and `All information needed from the reporter for this triage step has been provided.` This describes reporter input, not maintainer approval. Ask for redacted details, never credentials, tokens, customer data or full logs. For private routing or unreadable intake, return `No public reply` and the maintainer's next step instead; never claim an unread report is complete.
 
 For the owner's `triage:request` workflow, express the recommendation and checklist in the job-owned JSON file specified by the trusted invocation. The publisher formats the comment and applies the decision. Use a null checklist for private routing; never launch another agent.
