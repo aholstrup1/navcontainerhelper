@@ -14,7 +14,8 @@ const reasons = {
   size: 'The report exceeded the transport size limit.',
   safety: 'The producer withheld the report after a safety check.',
   encoding: 'The report transport encoding was invalid.',
-  json: 'The CLI response was not a single JSON report.',
+  json: 'The findings file did not contain a complete JSON report.',
+  file: 'The findings file was unsafe, unreadable, or changed during collection.',
   schema: 'The report did not match the required object or verdict.',
   setup: 'The read-only job did not finish normally; setup, execution, or its time budget blocked a verdict.',
 };

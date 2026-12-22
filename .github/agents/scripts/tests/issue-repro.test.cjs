@@ -35,7 +35,7 @@ test('accepts a complete JSON envelope and CRLF details, rejects mixed output an
   assert.equal(decode(raw(fenced), '', 'success').evidence, 'First warning.\nSecond warning.');
   for (const [encoded, expected] of [
     [raw('progress\n' + fenced), 'unexpected outer format'],
-    [raw(JSON.stringify(report) + '\n' + JSON.stringify(report)), 'single JSON report'],
+    [raw(JSON.stringify(report) + '\n' + JSON.stringify(report)), 'complete JSON report'],
     [encode({ ...report, assumptions: [] }), 'assumptions field was missing, empty, or not text'],
     [encode({ ...report, summary: '`synthetic`' }), 'plain-text sentence'],
     [encode({ ...report, action: 'C:\\private-synthetic\\file' }), 'action field failed the publication safety check'],
@@ -46,6 +46,33 @@ test('accepts a complete JSON envelope and CRLF details, rejects mixed output an
     assert.ok(r.summary.includes(expected));
     assert.doesNotMatch(format(r).body, /private-synthetic|`synthetic`/);
   }
+});
+
+test('workflow collects only a fresh validated findings file, irrespective of CLI console content', t => {
+  const { run } = require('../run-issue-repro.cjs');
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'file-handoff-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { RUNNER_TEMP: root, GITHUB_OUTPUT: 'not-for-child', GITHUB_TOKEN: 'synthetic-only-token' };
+  fs.writeFileSync(path.join(root, 'findings.json'), JSON.stringify(report));
+  function trial(write, status = 0) {
+    fs.writeFileSync(path.join(root, 'repro-input.json'), '{}');
+    return run('fixtureCLI', env, (_exe, args, options) => {
+      const dir = args[args.indexOf('--add-dir') + 1];
+      const file = path.join(dir, 'findings.json');
+      assert.equal(fs.existsSync(file), false);
+      assert.ok(args.includes(`--allow-tool=write(${file})`));
+      assert.equal(options.stdio, 'ignore');
+      assert.equal(options.env.GITHUB_OUTPUT, undefined);
+      write(file);
+      return { status, stdout: 'progress\n' + JSON.stringify(report), stderr: 'unpublishable diagnostics' };
+    });
+  }
+  assert.deepEqual(trial(file => fs.writeFileSync(file, JSON.stringify(report))), { report: encode(report) });
+  assert.deepEqual(trial(() => {}), { reason: 'missing' });
+  assert.deepEqual(trial(file => fs.writeFileSync(file, '{"verdict":')), { reason: 'json' });
+  assert.deepEqual(trial(file => fs.linkSync(path.join(root, 'findings.json'), file)), { reason: 'file' });
+  assert.deepEqual(trial(file => fs.writeFileSync(file, JSON.stringify(report)), 1), { reason: 'cli' });
+  assert.deepEqual(trial(file => fs.writeFileSync(file, JSON.stringify({ ...report, summary: env.GITHUB_TOKEN }))), { reason: 'safety' });
 });
 
 test('unsafe issue content never advances to the agent', async () => {

@@ -35,7 +35,7 @@ Inside a designated disposable environment, make necessary scenario changes with
 
 ### Report the result
 
-When `BC_REPRO_PUBLICATION` is `issue-workflow`, the fork workflow owns all publication and Markdown formatting. Return only the JSON object requested by the trusted invocation. Put assumptions in its `assumptions` string, not an appended section. Do not write a report file, invoke the uploader, or write a summary to GitHub.
+When `BC_REPRO_PUBLICATION` is `issue-workflow`, write the structured JSON findings to the exact fresh file named by the trusted invocation, including the `assumptions` string. The workflow reads this file, not your console response, and owns all publication and Markdown formatting. Do not use any of the Markdown output, uploader, or Actions summary steps below in this mode.
 
 Return the complete sanitized Markdown report in the session for every completed verdict, even if preflight failed or no container started. In GitHub Actions (`$env:GITHUB_ACTIONS -eq 'true'`) with `RUNNER_TEMP` available, also write that same report to `Join-Path $env:RUNNER_TEMP 'bc-repro-report.md'`. Stage the finished text in a unique sibling temp file, then atomically move it into place; never write a partial report, raw logs, or secrets to the destination. If writing fails, report the error in the session with the full sanitized report; do not fall back to the checkout. Local runs need no additional file. Abrupt cancellation may leave no final report.
 
