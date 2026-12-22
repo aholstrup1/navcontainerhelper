@@ -30,8 +30,10 @@ test('approved when the version is supplied in the affected log, or when it stil
 });
 
 test('host, container and incomplete intakes render exactly the same ordered fields; no synthesized rows', () => {
-  const expected=['Repro steps','Expected vs observed','Logs','BCContainerHelper Version','Frequency','Previously working version','Host OS version','PowerShell version/edition','Docker version','Isolation mode','BC artifact'];
-  const container=rows(reported,...expected.slice(-5).map(field=>({field,status:'Provided',detail:'',needed:false})));
+  const expected=['Repro steps','Expected vs observed','Logs','BCContainerHelper Version','Docker, OS and BC artifact'];
+  const container=rows(reported,{field:expected[4],status:'Missing',detail:'Isolation mode used in the failing run.',needed:true});
+  assert.ok(formatChecklist(container).includes('* ⚠️ Docker, OS and BC artifact'));
+  assert.ok(formatChecklist(container).endsWith('Please provide the following missing information:\n\n* Isolation mode used in the failing run.'));
   for(const sample of [r,missing,{...r,rows:container}]) {
     const body=formatChecklist(decode(encode({...sample,rows:[...sample.rows].reverse()})).rows);
     assert.deepEqual([...body.matchAll(/^\* (?:✅|⏭️|⚠️) (.+)$/gm)].map(m=>m[1]),expected);

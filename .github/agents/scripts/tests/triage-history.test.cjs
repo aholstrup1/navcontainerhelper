@@ -40,7 +40,7 @@ test('publisher verifies target objects, inserts numbered matches before closing
       listComments(){},createComment:async p=>{comment=p.body;},addLabels:async()=>({data:[]}),removeLabel:async()=>{}}}};
     await publish({github,context:ctx},encoded);
     assert.deepEqual(calls,[7,4,3]);
-    assert.match(comment,/⚠️ BCContainerHelper Version[\s\S]*⏭️ BC artifact\n\n\*\*Similar reports\*\*\n\n1\. \[#4\]\(https:\/\/github\.com\/owner\/repo\/issues\/4\) — Same trigger and warning\.\n\nPlease provide/);
+    assert.match(comment,/⚠️ BCContainerHelper Version\n\* ⏭️ Docker, OS and BC artifact\n\n\*\*Similar reports\*\*\n\n1\. \[#4\]\(https:\/\/github\.com\/owner\/repo\/issues\/4\) — Same trigger and warning\.\n\nPlease provide/);
     assert.doesNotMatch(formatChecklist(output.rows),/Similar reports/);
     github.rest.issues.get=async({issue_number:n})=>{if(n!==7)throw Error('Unavailable');return {data:current};};
     await publish({github,context:ctx},encoded);

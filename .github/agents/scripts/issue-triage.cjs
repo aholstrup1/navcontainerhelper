@@ -61,6 +61,7 @@ function decode(encoded) {
     if (!row || Object.keys(row).sort().join(',') !== 'detail,field,needed,status') invalid();
     checkText(row.field, 80);
     if (row.detail !== '') checkText(row.detail, 180);
+    if (row.needed && row.field === 'Docker, OS and BC artifact' && !row.detail.trim()) invalid();
     if (!checklist.includes(row.field)) invalid();
     const key = row.field.trim().toLowerCase();
     if (names.has(key) || /\brejected\b|\b(?:triage|repro):/i.test(`${row.field} ${row.detail}`) ||
@@ -85,6 +86,7 @@ function formatChecklist(rows, similar = []) {
   if (similar.length) lines.push('', '**Similar reports**', '', ...similar.map((i, n) => `${n + 1}. [#${i.number}](${i.url}) — ${escape(i.explanation)}`));
   if (needed.length) lines.push('', 'Please provide the following missing information:', '', ...needed.map(r => {
     const detail = r.field === versionField && !r.detail ? 'The helper version used in the affected run.' : r.detail;
+    if (r.field === 'Docker, OS and BC artifact') return `* ${escape(detail)}`;
     return `* ${escape(r.field)}${detail ? `: ${escape(detail)}` : ''}`;
   }));
   else lines.push('', '**Information status**', '', 'All information needed from the reporter for this triage step has been provided.');
