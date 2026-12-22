@@ -10,7 +10,7 @@ const r = { decision:'triage:approved', reason:'The operation and expected warni
   {field:'Captured warnings',status:'Missing',detail:'Example only.',needed:false},
 ] };
 const missing = {decision:'triage:rejected',reason:'The posting action determines what to test.',rows:[
-  {field:'Posting operation',status:'Missing',detail:'The failing action is not identified.',needed:true},
+  {field:'Posting operation',status:'Missing',detail:'Name the transaction that failed to post.',needed:true},
   {field:'Helper version',status:'Missing',detail:'',needed:false},
 ]};
 const context = {repo:{owner:'aholstrup1',repo:'navcontainerhelper'}, payload:{issue:{number:5},label:{name:'triage:request'}}};
@@ -23,8 +23,8 @@ test('only validated triage outcomes and publishable replies are accepted', () =
 });
 
 test('approved checklist has no ask; rejected checklist asks for only actionable missing fields', () => {
-  assert.equal(formatChecklist(r.rows),'* Trigger: Provided. A comma in the app name.\n* Captured warnings: Missing. Example only.');
-  assert.equal(formatChecklist(missing.rows),'* Posting operation: Missing. The failing action is not identified.\n* Helper version: Missing\n\nPlease provide the following missing information:\n\n* Posting operation');
+  assert.equal(formatChecklist(r.rows),'* ✅ Trigger\n* ➖ Captured warnings');
+  assert.equal(formatChecklist(missing.rows),'* ⚠️ Posting operation\n* ➖ Helper version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
 });
 
 test('snapshot includes human follow-ups only, without labels or previous outcomes', async t => {
@@ -55,6 +55,6 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   labels.add('triage:request');
   await publish({github,context},encode(missing));
   assert.equal(comments.length,2); assert.ok(comments[0].body.includes('previous repro'));
-  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Posting operation'));
+  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.'));
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected']);
 });
