@@ -153,7 +153,7 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
   assert.deepEqual([...labels], ['bug','triage:approved','repro:approved']);
   assert.equal(artifacts.length, 2);
   assert.equal(comments.length, 2);
-  assert.match(comments[1].body, /^\s*<!-- fork-request-repro:v1 -->\n\*\*Issue reproduced\*\*\n\n\*\*Summary:\*\* One path produced two warnings\.\n\n\*\*Detailed findings:\*\*/);
+  assert.match(comments[1].body, /^\s*<!-- fork-request-repro:v1 -->\n✅ \*\*Issue reproduced\*\*\n\n\*\*Summary:\*\*\n\nOne path produced two warnings\.\n\n\*\*Detailed findings:\*\*\n\n\[Reproduction report\]/);
   assert.ok(comments[1].body.endsWith(`(${link})`));
   assert.equal(comments[0].body, marker + '\nmanual');
   assert.equal(artifacts[0].body, marker + '\nmanual');

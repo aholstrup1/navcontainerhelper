@@ -159,7 +159,8 @@ async function publish({ github, context }, env = process.env) {
       artifact.html_url !== `https://github.com/${p.owner}/${p.repo}/issues/${p.issue_number}/artifacts/${artifact.number}`) {
     throw new Error('Artifact response did not confirm a canonical link on this fork issue.');
   }
-  const comment = `${marker}\n**${title}**\n\n**Summary:** ${summary}\n\n**Detailed findings:** [Reproduction report](${artifact.html_url})`;
+  const icon = label === 'repro:approved' ? '✅' : label === 'repro:rejected' ? '🔎' : label === 'repro:blocked' ? '⏸️' : '⚠️';
+  const comment = `${marker}\n${icon} **${title}**\n\n**Summary:**\n\n${summary}\n\n**Detailed findings:**\n\n[Reproduction report](${artifact.html_url})`;
   const comments = await github.paginate(github.rest.issues.listComments, { ...p, per_page: 100 });
   const previous = comments.find(owned);
   if (previous) {
