@@ -98,7 +98,7 @@ function decode(encoded, reason, result) {
       if (typeof s !== 'string' || !s.trim()) return failure(key, `The ${key} field was missing, empty, or not text.`);
       if (s.length > (key === 'summary' ? 350 : 18000)) return failure(key, `The ${key} field exceeded its length limit.`);
       if (unsafeText(s)) return failure('safety', `The ${key} field failed the publication safety check.`);
-      if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure('summary', 'The summary was not a plain-text sentence.');
+      if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure('summary', 'The summary was not a plain-text paragraph.');
     }
     // Keep headings, lists, emphasis and inline code, but not active Markdown,
     // references, raw HTML or character entities supplied by the agent.

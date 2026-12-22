@@ -44,7 +44,7 @@ test('accepts a complete JSON envelope and CRLF details, rejects mixed output an
     [raw('progress\n' + fenced), 'unexpected outer format'],
     [raw(JSON.stringify(report) + '\n' + JSON.stringify(report)), 'complete JSON report'],
     [encode({ ...report, findings: [] }), 'findings field was missing, empty, or not text'],
-    [encode({ ...report, summary: '`synthetic`' }), 'plain-text sentence'],
+    [encode({ ...report, summary: '`synthetic`' }), 'plain-text paragraph'],
     [encode({ ...report, findings: 'C:\\private-synthetic\\file' }), 'findings field failed the publication safety check'],
     [encode({ ...report, findings: 'Some notes.' }), 'Assumptions section'],
     [encode({ ...report, findings: report.findings + '\n## More\n\nText.' }), 'Assumptions section'],
