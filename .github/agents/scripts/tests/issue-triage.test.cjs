@@ -23,8 +23,8 @@ test('only validated triage outcomes and publishable replies are accepted', () =
 });
 
 test('approved checklist has no ask; rejected checklist asks for only actionable missing fields', () => {
-  assert.equal(formatChecklist(r.rows),'* ✅ Trigger\n* ➖ Captured warnings\n\n**Information status**\n\nAll information needed from the reporter for this triage step has been provided.');
-  assert.equal(formatChecklist(missing.rows),'* ⚠️ Posting operation\n* ➖ Helper version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
+  assert.equal(formatChecklist(r.rows),'### Triage checklist\n\n* ✅ Trigger\n* ➖ Captured warnings\n\n**Information status**\n\nAll information needed from the reporter for this triage step has been provided.');
+  assert.equal(formatChecklist(missing.rows),'### Triage checklist\n\n* ⚠️ Posting operation\n* ➖ Helper version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
 });
 
 test('snapshot includes human follow-ups only, without labels or previous outcomes', async t => {
