@@ -7,15 +7,17 @@ const eligible = i => !i.pull_request && !i.labels?.some(l => ['duplicate','secu
 async function candidates(github, ctx, issue) {
   const { owner, repo } = ctx.repo;
   const text = `${issue.title} ${issue.body || ''}`;
-  if (!eligible(issue)) return [];
+  if (!eligible(issue)) return null;
   const words = (issue.title.match(/[a-z][a-z0-9-]{2,39}/gi) || []).filter(w => !stop.has(w.toLowerCase()));
   const cmd = text.match(/\b(?:Get|Set|New|Run|Import|Export|Publish|Invoke|Install|Copy)-[A-Za-z][A-Za-z0-9]{2,45}\b/i)?.[0];
   const terms = [...new Set([cmd, words.slice(0, 3).join(' ')].filter(Boolean))];
+  if (!terms.length) return null;
   const seen = new Set([canonical(issue.body)]), found = new Map();
   for (const term of terms) for (const state of ['open','closed']) {
     const { data } = await github.rest.search.issuesAndPullRequests({
       q: `repo:${owner}/${repo} is:issue is:${state} in:title,body ${term}`, per_page: 5,
     });
+    if (data.incomplete_results) throw new Error('Incomplete fork search.');
     for (const i of data.items) {
       if (!Number.isSafeInteger(i.number) || i.number < 1 || i.number === issue.number || found.has(i.number) ||
           i.html_url !== `https://github.com/${owner}/${repo}/issues/${i.number}` ||

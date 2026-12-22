@@ -25,15 +25,15 @@ test('approved when the version is supplied in the affected log, or when it stil
   assert.match(formatChecklist(decode(encode(r)).rows),/✅ BCContainerHelper Version[\s\S]*\*\*Information status\*\*/);
   const pending = decode(encode({...r, rows:rows(r.rows[0],versionAsk)}));
   assert.equal(pending.decision,'triage:approved');
-  assert.match(formatChecklist(pending.rows),/⚠️ BCContainerHelper Version[\s\S]*Please provide the following missing information:\n\n\* BCContainerHelper Version: The helper version used in the failing pipeline run\.$/);
-  assert.match(formatChecklist(missing.rows),/⚠️ Repro steps[\s\S]*Please provide the following missing information:\n\n\* Repro steps: Name the transaction that failed to post\.$/);
+  assert.match(formatChecklist(pending.rows),/⚠️ BCContainerHelper Version[\s\S]*\*\*Please provide the following missing information:\*\*\n\n\* BCContainerHelper Version: The helper version used in the failing pipeline run\.$/);
+  assert.match(formatChecklist(missing.rows),/⚠️ Repro steps[\s\S]*\*\*Please provide the following missing information:\*\*\n\n\* Repro steps: Name the transaction that failed to post\.$/);
 });
 
 test('host, container and incomplete intakes render exactly the same ordered fields; no synthesized rows', () => {
   const expected=['Repro steps','Expected vs observed','Logs','BCContainerHelper Version','Docker, OS and BC artifact'];
   const container=rows(reported,{field:expected[4],status:'Missing',detail:'Isolation mode used in the failing run.',needed:true});
   assert.ok(formatChecklist(container).includes('* ⚠️ Docker, OS and BC artifact'));
-  assert.ok(formatChecklist(container).endsWith('Please provide the following missing information:\n\n* Isolation mode used in the failing run.'));
+  assert.ok(formatChecklist(container).endsWith('**Please provide the following missing information:**\n\n* Isolation mode used in the failing run.'));
   for(const sample of [r,missing,{...r,rows:container}]) {
     const body=formatChecklist(decode(encode({...sample,rows:[...sample.rows].reverse()})).rows);
     assert.deepEqual([...body.matchAll(/^\* (?:✅|⏭️|⚠️) (.+)$/gm)].map(m=>m[1]),expected);
@@ -47,7 +47,9 @@ test('snapshot includes human follow-ups only, without labels or previous outcom
   t.after(()=>{if(old===undefined)delete process.env.RUNNER_TEMP;else process.env.RUNNER_TEMP=old; fs.rmSync(tmp,{recursive:true,force:true});});
   const github={rest:{search:{issuesAndPullRequests:async()=>({data:{items:[]}})},issues:{get:async()=>({data:{title:'Title',body:'Body',labels:[context.payload.label,{name:'repro:approved'}]}})}},
     paginate:{iterator:async function*(){yield {data:[{user:{type:'Bot'},body:'Other repro used BCCH 6.1.21'},{user:{type:'User'},body:'Failing run log: BcContainerHelper is version 6.1.19'}]};}}};
-  await intake({github,context,core:{setOutput:(k,v)=>assert.deepEqual([k,v],['ready','true'])}});
+  const outputs = {};
+  await intake({github,context,core:{setOutput:(k,v)=>{outputs[k]=v;}}});
+  assert.deepEqual(outputs,{candidates:'[]',ready:'true'});
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp,'triage-input.json'))),{title:'Title',body:'Body',followups:['Failing run log: BcContainerHelper is version 6.1.19']});
 });
 
@@ -69,6 +71,6 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   labels.add('triage:request');
   await publish({github,context},encode(missing));
   assert.equal(comments.length,2); assert.ok(comments[0].body.includes('previous repro'));
-  assert.ok(comments[1].body.endsWith('Please provide the following missing information:\n\n* Repro steps: Name the transaction that failed to post.'));
+  assert.ok(comments[1].body.endsWith('**Please provide the following missing information:**\n\n* Repro steps: Name the transaction that failed to post.'));
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected']);
 });

@@ -26,17 +26,20 @@ async function intake({ github, context, core }) {
       input.followups.push(c.body || '');
       length += (c.body || '').length;
       if (length > 96000) throw new Error('Triage snapshot too large; no decision.');
-      // Keep history separate from human evidence about the affected run.
-      try {
-        const history = await candidates(github, context, issue);
-        if (history.length) {
-          input.history = history;
-          core.setOutput('candidates', JSON.stringify(history.map(i => i.number)));
-        }
-      } catch { core.warning('Optional fork issue search unavailable; continuing without similar reports.'); }
     }
   }
   if (length > 96000) throw new Error('Triage snapshot too large; no decision.');
+  // Search once per assessment, including issues with no human follow-ups.
+  try {
+    const history = await candidates(github, context, issue);
+    if (history !== null) {
+      if (history.length) input.history = history;
+      core.setOutput('candidates', JSON.stringify(history.map(i => i.number)));
+    }
+  } catch {
+    core.setOutput('candidates', 'unavailable');
+    core.warning('Fork issue search unavailable.');
+  }
   fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'triage-input.json'), JSON.stringify(input), { flag: 'wx' });
   core.setOutput('ready', 'true');
 }
@@ -77,14 +80,14 @@ function decode(encoded) {
   return r;
 }
 
-function formatChecklist(rows, similar = []) {
+function formatChecklist(rows, similar = [], searchStatus = 'Not checked') {
   const escape = s => s.replace(/[\\*_~|`!&]/g, '\\$&');
   const byField = new Map(rows.map(r => [r.field, r]));
   rows = checklist.map(field => byField.get(field)); // Validated complete; never synthesize evidence.
   const lines = rows.map(r => `* ${r.needed ? '⚠️' : r.status === 'Provided' ? '✅' : '⏭️'} ${escape(r.field)}`);
   const needed = rows.filter(r => r.needed);
-  if (similar.length) lines.push('', '**Similar reports**', '', ...similar.map((i, n) => `${n + 1}. [#${i.number}](${i.url}) — ${escape(i.explanation)}`));
-  if (needed.length) lines.push('', 'Please provide the following missing information:', '', ...needed.map(r => {
+  lines.push('', '**Similar reports**', '', ...(similar.length ? similar.map((i, n) => `${n + 1}. [#${i.number}](${i.url}) — ${escape(i.explanation)}`) : [searchStatus]));
+  if (needed.length) lines.push('', '**Please provide the following missing information:**', '', ...needed.map(r => {
     const detail = r.field === versionField && !r.detail ? 'The helper version used in the affected run.' : r.detail;
     if (r.field === 'Docker, OS and BC artifact') return `* ${escape(detail)}`;
     return `* ${escape(r.field)}${detail ? `: ${escape(detail)}` : ''}`;
@@ -131,16 +134,21 @@ async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT)
   if (!requested(context, (await github.rest.issues.get(p)).data)) return;
   if (r.rows !== null) {
     const similar = [];
+    let searchStatus = 'Not checked';
     try {
-      const allowed = new Set(JSON.parse(process.env.TRIAGE_CANDIDATES || '[]'));
+      const raw = process.env.TRIAGE_CANDIDATES;
+      if (raw === 'unavailable') searchStatus = 'Unavailable';
+      const ids = raw && raw !== 'unavailable' ? JSON.parse(raw) : null;
+      if (Array.isArray(ids)) searchStatus = 'None found';
+      const allowed = new Set(ids);
       allowed.delete(p.issue_number);
       for (const i of ranked(r.similar, allowed)) {
         const { data } = await github.rest.issues.get({ ...context.repo, issue_number:i.number });
         const url = `https://github.com/${p.owner}/${p.repo}/issues/${i.number}`;
         if (eligible(data) && data.html_url === url) similar.push({ ...i, url });
       }
-    } catch { console.warn('Optional similar-report verification unavailable.'); }
-    const body = `${marker}\n${formatChecklist(r.rows, similar)}`;
+    } catch { searchStatus = 'Unavailable'; console.warn('Optional similar-report verification unavailable.'); }
+    const body = `${marker}\n${formatChecklist(r.rows, similar, searchStatus)}`;
     const prior = (await github.paginate(github.rest.issues.listComments, { ...p, per_page: 100 })).find(owned);
     if (prior) await github.rest.issues.updateComment({ ...context.repo, comment_id: prior.id, body });
     else await github.rest.issues.createComment({ ...p, body });

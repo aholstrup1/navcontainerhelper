@@ -26,7 +26,7 @@ test('keep agent relevance order, cap three, reject unsafe IDs/explanations and 
   assert.deepEqual(ranked(items,new Set()),[]);
 });
 
-test('publisher verifies target objects, inserts numbered matches before closing, falls back to checklist alone', async () => {
+test('publisher distinguishes matches, completed empty search and unavailable verification before closing', async () => {
   const current=make(7,'Own body',{labels:[ctx.payload.label]});
   const output={decision:'triage:approved',behaviorBug:true,reason:'Trigger is clear.',rows:checklist.map(field=>field==='BCContainerHelper Version'
     ? {field,status:'Missing',needed:true,detail:'Version used in the failing run.'} : {field,status:'Not relevant',needed:false,detail:''}),
@@ -40,10 +40,14 @@ test('publisher verifies target objects, inserts numbered matches before closing
       listComments(){},createComment:async p=>{comment=p.body;},addLabels:async()=>({data:[]}),removeLabel:async()=>{}}}};
     await publish({github,context:ctx},encoded);
     assert.deepEqual(calls,[7,4,3]);
-    assert.match(comment,/⚠️ BCContainerHelper Version\n\* ⏭️ Docker, OS and BC artifact\n\n\*\*Similar reports\*\*\n\n1\. \[#4\]\(https:\/\/github\.com\/owner\/repo\/issues\/4\) — Same trigger and warning\.\n\nPlease provide/);
-    assert.doesNotMatch(formatChecklist(output.rows),/Similar reports/);
+    assert.match(comment,/⚠️ BCContainerHelper Version\n\* ⏭️ Docker, OS and BC artifact\n\n\*\*Similar reports\*\*\n\n1\. \[#4\]\(https:\/\/github\.com\/owner\/repo\/issues\/4\) — Same trigger and warning\.\n\n\*\*Please provide/);
+    assert.match(formatChecklist(output.rows),/\*\*Similar reports\*\*\n\nNot checked\n\n\*\*Please provide/);
+    process.env.TRIAGE_CANDIDATES='[]';
+    await publish({github,context:ctx},encoded);
+    assert.match(comment,/\*\*Similar reports\*\*\n\nNone found\n\n\*\*Please provide/);
+    process.env.TRIAGE_CANDIDATES='[4]';
     github.rest.issues.get=async({issue_number:n})=>{if(n!==7)throw Error('Unavailable');return {data:current};};
     await publish({github,context:ctx},encoded);
-    assert.doesNotMatch(comment,/Similar reports/);
+    assert.match(comment,/\*\*Similar reports\*\*\n\nUnavailable\n\n\*\*Please provide/);
   } finally { if(before===undefined)delete process.env.TRIAGE_CANDIDATES;else process.env.TRIAGE_CANDIDATES=before; }
 });
