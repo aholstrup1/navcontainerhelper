@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   repro:
-    if: github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'request:repro' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'repro:request' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: windows-2022
     timeout-minutes: 50
     permissions:
@@ -59,7 +59,7 @@ jobs:
 
   publish:
     needs: repro
-    if: always() && !cancelled() && needs.repro.result != 'skipped' && github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'request:repro' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: always() && !cancelled() && needs.repro.result != 'skipped' && github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'repro:request' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

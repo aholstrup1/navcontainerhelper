@@ -5,6 +5,14 @@ const marker = '<!-- fork-request-repro:v1 -->';
 const name = 'Reproduction findings';
 const bot = 'github-actions[bot]';
 const titles = { reproduced: 'Issue reproduced', 'no-repro': 'No repro on this configuration', blocked: 'Blocked — not tested', unavailable: 'Report unavailable' };
+const request = 'repro:request';
+const outcomes = ['repro:approved', 'repro:rejected', 'repro:blocked'];
+function disposition(r) {
+  if (r.verdict === 'reproduced') return r.fixReady
+    ? { title: titles.reproduced, label: outcomes[0] }
+    : { title: 'Issue reproduced; not fix-ready', label: outcomes[2] };
+  return { title: titles[r.verdict], label: ({ 'no-repro': outcomes[1], blocked: outcomes[2] })[r.verdict] };
+}
 const reasons = {
   auth: 'The workflow token was unavailable or Copilot CLI reported an authorization error.',
   cli: 'The Copilot CLI did not complete successfully; no validated observation is available.',
@@ -29,6 +37,7 @@ const issueParams = ctx => ({ ...ctx.repo, issue_number: ctx.payload.issue.numbe
 async function intake({ github, context, core }) {
   const p = issueParams(context);
   const { data: issue } = await github.rest.issues.get(p);
+  if (context.payload.label?.name !== request || !issue.labels.some(l => l.name === request)) return;
   const snapshot = { title: issue.title, body: issue.body || '', followups: [] };
   let length = snapshot.title.length + snapshot.body.length;
   for await (const { data } of github.paginate.iterator(github.rest.issues.listComments, { ...p, per_page: 100 })) {
@@ -72,13 +81,23 @@ function decode(encoded, reason, result) {
     if (!text.startsWith('{') || !text.endsWith('}')) return failure(null, 'The CLI response had an unexpected outer format; a single JSON object was required.');
     const r = JSON.parse(text);
     if (!r || typeof r !== 'object' || !['reproduced','no-repro','blocked'].includes(r.verdict) ||
-        Object.keys(r).some(k => !['verdict', 'summary', 'findings'].includes(k))) return failure('schema');
+        Object.keys(r).some(k => !['verdict', 'operationReached', 'fixReady', 'observation', 'correction', 'assertion', 'summary', 'findings'].includes(k))) return failure('schema');
+    if (r.operationReached !== (r.verdict !== 'blocked') || typeof r.fixReady !== 'boolean' ||
+        (r.fixReady && r.verdict !== 'reproduced')) return failure('schema');
+    // Machine evidence is never inferred from the Markdown. Only fix-ready
+    // matches supply a specific correction and verification assertion.
+    for (const key of ['observation', 'correction', 'assertion']) {
+      const s = r[key];
+      if (typeof s !== 'string' || s.length > 1000 ||
+          ((key === 'observation' || r.fixReady) ? (!s.trim() || /^(?:none|unknown|n\/a|tbd)\.?$/i.test(s.trim())) : s !== '')) return failure('schema');
+      if (unsafeText(s)) return failure('safety');
+    }
     for (const key of ['summary', 'findings']) {
       if (typeof r[key] === 'string') r[key] = r[key].replace(/\r\n/g, '\n');
       const s = r[key];
       if (typeof s !== 'string' || !s.trim()) return failure(key, `The ${key} field was missing, empty, or not text.`);
       if (s.length > (key === 'summary' ? 350 : 18000)) return failure(key, `The ${key} field exceeded its length limit.`);
-      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure('safety', `The ${key} field failed the publication safety check.`);
+      if (unsafeText(s)) return failure('safety', `The ${key} field failed the publication safety check.`);
       if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure('summary', 'The summary was not a plain-text sentence.');
     }
     // Keep headings, lists, emphasis and inline code, but not active Markdown,
@@ -102,6 +121,10 @@ function decode(encoded, reason, result) {
   } catch { return failure('json'); }
 }
 
+function unsafeText(s) {
+  return /[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s);
+}
+
 function format(r) {
   const summary = r.summary.replace(/[\\*_~|!]/g, '\\$&');
   // Neutralize raw HTML, link delimiters and entity references outside literal blocks.
@@ -110,13 +133,16 @@ function format(r) {
     if (/^```/.test(line)) { fence = !fence; return line; }
     return fence ? line : line.replace(/[&<>\[\]]/g, ch => `&#${ch.charCodeAt(0)};`);
   }).join('\n');
-  const body = [marker, `# ${titles[r.verdict]}`, markdown].join('\n\n');
+  const body = [marker, `# ${disposition(r).title}`, markdown].join('\n\n');
   return { body, summary };
 }
 
 async function publish({ github, context }, env = process.env) {
   const p = issueParams(context);
+  const labels = (await github.rest.issues.get(p)).data.labels.map(l => l.name);
+  if (context.payload.label?.name !== request || !labels.includes(request)) return;
   const r = decode(env.REPORT_DATA, env.REPORT_REASON, env.REPRO_RESULT);
+  const { title, label } = disposition(r);
   const { body, summary } = format(r);
   const route = '/repos/{owner}/{repo}/issues/{issue_number}/artifacts';
   let existing;
@@ -133,7 +159,7 @@ async function publish({ github, context }, env = process.env) {
       artifact.html_url !== `https://github.com/${p.owner}/${p.repo}/issues/${p.issue_number}/artifacts/${artifact.number}`) {
     throw new Error('Artifact response did not confirm a canonical link on this fork issue.');
   }
-  const comment = `${marker}\n**${titles[r.verdict]}**\n\n**Summary:** ${summary}\n\n**Detailed findings:** [Reproduction report](${artifact.html_url})`;
+  const comment = `${marker}\n**${title}**\n\n**Summary:** ${summary}\n\n**Detailed findings:** [Reproduction report](${artifact.html_url})`;
   const comments = await github.paginate(github.rest.issues.listComments, { ...p, per_page: 100 });
   const previous = comments.find(owned);
   if (previous) {
@@ -141,6 +167,14 @@ async function publish({ github, context }, env = process.env) {
   } else {
     await github.rest.issues.createComment({ ...p, body: comment });
   }
+  // Never replace the issue's label list: unrelated labels can change while we publish.
+  if (label) {
+    const { data: current } = await github.rest.issues.addLabels({ ...p, labels: [label] });
+    for (const old of current) {
+      if (old.name !== label && outcomes.includes(old.name)) await github.rest.issues.removeLabel({ ...p, name: old.name });
+    }
+  }
+  await github.rest.issues.removeLabel({ ...p, name: request });
 }
 
-module.exports = { intake, publish, decode, format };
+module.exports = { intake, publish, decode, format, disposition };

@@ -35,7 +35,7 @@ Inside a designated disposable environment, make necessary scenario changes with
 
 ### Report the result
 
-When `BC_REPRO_PUBLICATION` is `issue-workflow`, write the verdict, brief summary and a free-form Markdown `findings` string to the JSON file named by the trusted invocation. Write the findings for the fix engineer; end them with `## Assumptions`. The workflow formats the issue comment and publishes the findings. Skip the separate Markdown file, uploader and Actions summary steps below in this mode.
+For the fork owner's `repro:request` workflow (`BC_REPRO_PUBLICATION=issue-workflow`), use the exact JSON contract in the trusted invocation. Record whether the operation was reached, the observation, and fix readiness independently of the verdict. A match without a supported correction and verification is reproduced but not fix-ready. Keep `findings` a free-form handoff ending in `## Assumptions`. Only the publisher updates the issue and repro labels. Skip the separate Markdown file, uploader and Actions summary steps below in this mode.
 
 Return the complete sanitized Markdown report in the session for every completed verdict, even if preflight failed or no container started. In GitHub Actions (`$env:GITHUB_ACTIONS -eq 'true'`) with `RUNNER_TEMP` available, also write that same report to `Join-Path $env:RUNNER_TEMP 'bc-repro-report.md'`. Stage the finished text in a unique sibling temp file, then atomically move it into place; never write a partial report, raw logs, or secrets to the destination. If writing fails, report the error in the session with the full sanitized report; do not fall back to the checkout. Local runs need no additional file. Abrupt cancellation may leave no final report.
 

@@ -3,26 +3,34 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decode, format, intake, publish } = require('../issue-repro.cjs');
+const { decode, format, intake, publish, disposition } = require('../issue-repro.cjs');
 
 const report = { verdict: 'reproduced', summary: 'One path produced two warnings.',
+  operationReached: true, fixReady: true, observation: 'One missing path yielded two warnings.',
+  correction: 'Keep a single path intact in the copy helper.', assertion: 'Expect one warning containing the entire path.',
   findings: 'The helper emitted **two warnings** for one missing path; the existing-file control copied normally.\n\nReplay with `demo, app.app`. Assert one warning preserves the entire path. This did not test the pipeline.\n\n## Assumptions\n\nNone' };
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
-const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 } } };
+const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 }, label: { name: 'repro:request' } } };
 
 test('only complete reports yield a verdict; failing or rejected reports do not infer execution status', () => {
-  for (const verdict of ['reproduced', 'no-repro', 'blocked']) {
-    const r = decode(encode({ ...report, verdict }), '', 'success');
+  for (const [verdict, fixReady, expected] of [['reproduced',true,'approved'],['reproduced',false,'blocked'],['no-repro',false,'rejected'],['blocked',false,'blocked']]) {
+    const r = decode(encode({ ...report, verdict, fixReady, operationReached: verdict !== 'blocked',
+      correction: fixReady ? report.correction : '', assertion: fixReady ? report.assertion : '' }), '', 'success');
     assert.equal(r.verdict, verdict);
+    assert.equal(disposition(r).label, `repro:${expected}`);
+    if (verdict === 'reproduced' && !fixReady) assert.equal(disposition(r).title, 'Issue reproduced; not fix-ready');
     assert.ok(format(r).body.endsWith(report.findings));
   }
   for (const [data, reason, result] of [
     ['', 'auth', 'success'], [encode(report), '', 'failure'], ['invalid', '', 'success'],
     [encode({ ...report, findings: '' }), '', 'success'], [encode({ ...report, findings: 'token=synthetic' }), '', 'success'],
     [encode({ ...report, summary: 'See other/repository#11' }), '', 'success'],
+    ...[{fixReady:'true'}, { assertion:'' }, { observation:'' }, { correction:'None' },
+      { verdict:'no-repro', operationReached:false }, { verdict:'blocked', operationReached:true }].map(p => [encode({...report, ...p}), '', 'success']),
   ]) {
     const r = decode(data, reason, result);
     assert.equal(r.verdict, 'unavailable');
+    assert.equal(disposition(r).label, undefined);
     assert.match(r.findings, /unknown/);
   }
   assert.equal(decode('', 'unsafe', 'success').verdict, 'blocked');
@@ -89,7 +97,7 @@ test('workflow collects only a fresh validated findings file, irrespective of CL
 
 test('unsafe issue content never advances to the agent', async () => {
   const outputs = {};
-  const github = { rest: { issues: { get: async () => ({ data: { title: 'Security vulnerability', body: '', labels: [] } }) } },
+  const github = { rest: { issues: { get: async () => ({ data: { title: 'Security vulnerability', body: '', labels: [context.payload.label] } }) } },
     paginate: { iterator: async function* () { yield { data: [] }; } } };
   await intake({ github, context, core: { setOutput(k, v) { outputs[k] = v; } } });
   assert.deepEqual(outputs, { reason: 'unsafe' });
@@ -105,7 +113,7 @@ test('intake preserves issue text as data and filters only marked workflow-bot f
     fs.rmdirSync(tmp);
   });
   const marked = '<!-- fork-request-repro:v1 -->\nprevious verdict';
-  const issue = { title: 'Comma in a filename', body: 'Literal $($env:example) text.', labels: [] };
+  const issue = { title: 'Comma in a filename', body: 'Literal $($env:example) text.', labels: [context.payload.label] };
   const github = { rest: { issues: { get: async () => ({ data: issue }) } }, paginate: { iterator: async function* () {
     yield { data: [{ body: marked, user: { login: 'github-actions[bot]' } }] };
     yield { data: [{ body: marked, user: { login: 'reporter' } }, { body: 'Second observation.' }] };
@@ -122,9 +130,13 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
   const comments = [{ id: 8, user: { login: 'someone' }, body: marker + '\nmanual' }];
   const artifacts = [{ number: 3, name: 'Reproduction findings', creator: { login: 'someone' }, body: marker + '\nmanual' }];
   const link = 'https://github.com/aholstrup1/navcontainerhelper/issues/5/artifacts/4';
+  const labels = new Set(['bug','triage:approved','repro:rejected','repro:request']);
+  const currentLabels = () => [...labels].map(name => ({ name }));
   const github = {
     paginate: async () => comments,
-    rest: { issues: { listComments() {}, createComment: async p => comments.push({ ...p, user: { login: 'github-actions[bot]' }, id: 9 }),
+    rest: { issues: { get: async () => ({data:{labels:currentLabels()}}),
+      addLabels: async p => {p.labels.forEach(l => labels.add(l)); return {data:currentLabels()};},
+      removeLabel: async p => {assert.ok(labels.delete(p.name));}, listComments() {}, createComment: async p => comments.push({ ...p, user: { login: 'github-actions[bot]' }, id: 9 }),
       updateComment: async p => { assert.equal(p.comment_id, 9); comments[1].body = p.body; } } },
     request: async (route, p) => {
       if (route.startsWith('GET')) return { data: artifacts };
@@ -135,7 +147,10 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
   };
   await publish({ github, context }, { REPORT_REASON: 'auth', REPRO_RESULT: 'success' });
   assert.match(comments[1].body, /\*\*Report unavailable\*\*.*workflow token/s);
+  assert.deepEqual([...labels], ['bug','triage:approved','repro:rejected']);
+  labels.add('repro:request');
   await publish({ github, context }, { REPORT_DATA: encode(report), REPRO_RESULT: 'success' });
+  assert.deepEqual([...labels], ['bug','triage:approved','repro:approved']);
   assert.equal(artifacts.length, 2);
   assert.equal(comments.length, 2);
   assert.match(comments[1].body, /^\s*<!-- fork-request-repro:v1 -->\n\*\*Issue reproduced\*\*\n\n\*\*Summary:\*\* One path produced two warnings\.\n\n\*\*Detailed findings:\*\*/);
