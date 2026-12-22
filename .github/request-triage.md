@@ -6,6 +6,6 @@ The fork owner applies `triage:request` to an issue. The agent reads the issue b
 - `triage:rejected`: one or more missing details materially prevent testing. Only those details are requested below the checklist.
 - `triage:blocked`: a maintainer decision or private routing is needed. No public comment is posted when inappropriate.
 
-Checklist rows show only an icon and an issue-specific field name. Only a gap that prevents a meaningful test is flagged for follow-up; its specific request appears below the list. An approved checklist never asks for more information.
+Checklist rows show only an icon and an issue-specific field name. Approval means a meaningful test can start, not that every useful fact is known. For a BCCH behavior bug, missing the affected run's helper version prompts a specific request, not rejection. The checklist ends with the actionable requests, or with an information-status confirmation if there are none.
 
 After publication, the request label is removed. Apply it again after new information arrives. If infrastructure, authentication or report validation fails, check **Actions → Requested issue triage**; failure is not a decision, and the request can be removed and reapplied to retry. The workflow uses the built-in Actions token for inference, not a PAT. It never requests reproduction or closes the issue.

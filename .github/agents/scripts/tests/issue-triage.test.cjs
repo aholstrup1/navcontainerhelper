@@ -5,26 +5,31 @@ const os = require('node:os');
 const path = require('node:path');
 const { decode, formatChecklist, intake, publish } = require('../issue-triage.cjs');
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
-const r = { decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:[
+const reported = {field:'BCContainerHelper Version',status:'Provided',detail:'',needed:false};
+const versionAsk = {field:'BCContainerHelper Version',status:'Missing',detail:'The helper version used in the failing pipeline run.',needed:true};
+const r = { behaviorBug:true, decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:[
   {field:'Trigger',status:'Provided',detail:'A comma in the app name.',needed:false},
-  {field:'Captured warnings',status:'Missing',detail:'Example only.',needed:false},
+  reported,
 ] };
-const missing = {decision:'triage:rejected',reason:'The posting action determines what to test.',rows:[
+const missing = {behaviorBug:true, decision:'triage:rejected',reason:'The posting action determines what to test.',rows:[
   {field:'Posting operation',status:'Missing',detail:'Name the transaction that failed to post.',needed:true},
-  {field:'Helper version',status:'Missing',detail:'',needed:false},
+  reported,
 ]};
 const context = {repo:{owner:'aholstrup1',repo:'navcontainerhelper'}, payload:{issue:{number:5},label:{name:'triage:request'}}};
 
 test('only validated triage outcomes and publishable replies are accepted', () => {
   for (const item of [r,missing,{...r,decision:'triage:blocked',rows:null}]) assert.deepEqual(decode(encode(item)),item);
-  for (const data of ['', 'bad', ...[{decision:'repro:request'},{decision:'triage:rejected'},{rows:null},{reason:null},{rows:missing.rows},{rows:[{...r.rows[0],detail:'token=private'}]},{rows:[{...missing.rows[0],status:'Provided'}]}].map(p=>encode({...r,...p}))]) {
+  for (const data of ['', 'bad', ...[{decision:'repro:request'},{decision:'triage:rejected'},{rows:null},{reason:null},{rows:[r.rows[0]]},{rows:[{...reported,status:'Not relevant'}]},{decision:'triage:rejected',rows:[versionAsk]},{rows:[{...r.rows[0],detail:'token=private'}]},{rows:[{...missing.rows[0],status:'Provided'}]}].map(p=>encode({...r,...p}))]) {
     assert.throws(()=>decode(data));
   }
 });
 
-test('approved checklist has no ask; rejected checklist asks for only actionable missing fields', () => {
-  assert.equal(formatChecklist(r.rows),'### Triage checklist\n\n* ✅ Trigger\n* ⏭️ Captured warnings\n\n**Information status**\n\nAll information needed from the reporter for this triage step has been provided.');
-  assert.equal(formatChecklist(missing.rows),'### Triage checklist\n\n* ⚠️ Posting operation\n* ⏭️ Helper version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
+test('approved when the version is supplied in the affected log, or when it still needs asking for', () => {
+  assert.equal(formatChecklist(decode(encode(r)).rows),'### Triage checklist\n\n* ✅ Trigger\n* ✅ BCContainerHelper Version\n\n**Information status**\n\nAll information needed from the reporter for this triage step has been provided.');
+  const pending = decode(encode({...r, rows:[r.rows[0],versionAsk]}));
+  assert.equal(pending.decision,'triage:approved');
+  assert.equal(formatChecklist(pending.rows),'### Triage checklist\n\n* ✅ Trigger\n* ⚠️ BCContainerHelper Version\n\nPlease provide the following missing information:\n\n* BCContainerHelper Version: The helper version used in the failing pipeline run.');
+  assert.equal(formatChecklist(missing.rows),'### Triage checklist\n\n* ⚠️ Posting operation\n* ✅ BCContainerHelper Version\n\nPlease provide the following missing information:\n\n* Posting operation: Name the transaction that failed to post.');
 });
 
 test('snapshot includes human follow-ups only, without labels or previous outcomes', async t => {
@@ -32,9 +37,9 @@ test('snapshot includes human follow-ups only, without labels or previous outcom
   const old=process.env.RUNNER_TEMP; process.env.RUNNER_TEMP=tmp;
   t.after(()=>{if(old===undefined)delete process.env.RUNNER_TEMP;else process.env.RUNNER_TEMP=old; fs.rmSync(tmp,{recursive:true,force:true});});
   const github={rest:{issues:{get:async()=>({data:{title:'Title',body:'Body',labels:[context.payload.label,{name:'repro:approved'}]}})}},
-    paginate:{iterator:async function*(){yield {data:[{user:{type:'Bot'},body:'prior outcome'},{user:{type:'User'},body:'extra observation'}]};}}};
+    paginate:{iterator:async function*(){yield {data:[{user:{type:'Bot'},body:'Other repro used BCCH 6.1.21'},{user:{type:'User'},body:'Failing run log: BcContainerHelper is version 6.1.19'}]};}}};
   await intake({github,context,core:{setOutput:(k,v)=>assert.deepEqual([k,v],['ready','true'])}});
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp,'triage-input.json'))),{title:'Title',body:'Body',followups:['extra observation']});
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp,'triage-input.json'))),{title:'Title',body:'Body',followups:['Failing run log: BcContainerHelper is version 6.1.19']});
 });
 
 test('valid outcomes consume only triage labels and upsert only the triage bot reply; errors do not mutate', async () => {
