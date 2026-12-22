@@ -5,9 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { decode, format, intake, publish } = require('../issue-repro.cjs');
 
-const report = { verdict: 'reproduced', summary: 'One path produced two warnings.', configuration: 'Synthetic Windows fixture.',
-  action: 'Ran the helper once.', expected: 'One warning.', observed: 'Two warnings.', evidence: 'Both fragments matched.',
-  next: 'Test the single-path branch.', differences: 'None', assumptions: 'None' };
+const report = { verdict: 'reproduced', summary: 'One path produced two warnings.',
+  findings: 'The helper emitted **two warnings** for one missing path; the existing-file control copied normally.\n\nReplay with `demo, app.app`. Assert one warning preserves the entire path. This did not test the pipeline.\n\n## Assumptions\n\nNone' };
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 } } };
 
@@ -15,30 +14,35 @@ test('only complete reports yield a verdict; failing or rejected reports do not 
   for (const verdict of ['reproduced', 'no-repro', 'blocked']) {
     const r = decode(encode({ ...report, verdict }), '', 'success');
     assert.equal(r.verdict, verdict);
-    assert.match(format(r).body, /## Assumptions\n\n```text\nNone\n```$/);
+    assert.ok(format(r).body.endsWith(report.findings));
   }
   for (const [data, reason, result] of [
     ['', 'auth', 'success'], [encode(report), '', 'failure'], ['invalid', '', 'success'],
-    [encode({ ...report, observed: '' }), '', 'success'], [encode({ ...report, evidence: 'token=synthetic' }), '', 'success'],
+    [encode({ ...report, findings: '' }), '', 'success'], [encode({ ...report, findings: 'token=synthetic' }), '', 'success'],
     [encode({ ...report, summary: 'See other/repository#11' }), '', 'success'],
   ]) {
     const r = decode(data, reason, result);
     assert.equal(r.verdict, 'unavailable');
-    assert.match(r.action, /unknown/);
+    assert.match(r.findings, /unknown/);
   }
   assert.equal(decode('', 'unsafe', 'success').verdict, 'blocked');
 });
 
 test('accepts a complete JSON envelope and CRLF details, rejects mixed output and unsafe fields without echoing them', () => {
   const raw = s => Buffer.from(s).toString('base64');
-  const fenced = '```json\r\n' + JSON.stringify({ ...report, evidence: 'First warning.\r\nSecond warning.' }) + '\r\n```';
-  assert.equal(decode(raw(fenced), '', 'success').evidence, 'First warning.\nSecond warning.');
+  const fenced = '```json\r\n' + JSON.stringify({ ...report, findings: report.findings.replaceAll('\n', '\r\n') }) + '\r\n```';
+  assert.equal(decode(raw(fenced), '', 'success').findings, report.findings);
   for (const [encoded, expected] of [
     [raw('progress\n' + fenced), 'unexpected outer format'],
     [raw(JSON.stringify(report) + '\n' + JSON.stringify(report)), 'complete JSON report'],
-    [encode({ ...report, assumptions: [] }), 'assumptions field was missing, empty, or not text'],
+    [encode({ ...report, findings: [] }), 'findings field was missing, empty, or not text'],
     [encode({ ...report, summary: '`synthetic`' }), 'plain-text sentence'],
-    [encode({ ...report, action: 'C:\\private-synthetic\\file' }), 'action field failed the publication safety check'],
+    [encode({ ...report, findings: 'C:\\private-synthetic\\file' }), 'findings field failed the publication safety check'],
+    [encode({ ...report, findings: 'Some notes.' }), 'Assumptions section'],
+    [encode({ ...report, findings: report.findings + '\n## More\n\nText.' }), 'Assumptions section'],
+    [encode({ ...report, findings: '[external](//example.org)' }), 'unsupported Markdown'],
+    [encode({ ...report, findings: '<a href="unsafe">Link</a>' }), 'unsupported Markdown'],
+    [encode({ ...report, findings: 'A'.repeat(18001) }), 'length limit'],
     [encode({ ...report, ignored: 'unexpected' }), 'required object or verdict'],
   ]) {
     const r = decode(encoded, '', 'success');
@@ -130,4 +134,6 @@ test('publish and retry update only the bot-owned artifact and marked bot commen
   assert.ok(comments[1].body.endsWith(`(${link})`));
   assert.equal(comments[0].body, marker + '\nmanual');
   assert.equal(artifacts[0].body, marker + '\nmanual');
+  assert.ok(artifacts[1].body.endsWith(report.findings));
+  assert.ok(!comments[1].body.includes(report.findings));
 });

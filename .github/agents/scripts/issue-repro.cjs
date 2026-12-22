@@ -19,7 +19,6 @@ const reasons = {
   schema: 'The report did not match the required object or verdict.',
   setup: 'The read-only job did not finish normally; setup, execution, or its time budget blocked a verdict.',
 };
-const fields = { configuration: 'Configuration', action: 'Action', expected: 'Expected', observed: 'Observed', evidence: 'Evidence', next: 'Next step', differences: 'Known differences', assumptions: 'Assumptions' };
 const owned = c => c.user?.login === bot && c.body?.startsWith(marker + '\n');
 const issueParams = ctx => ({ ...ctx.repo, issue_number: ctx.payload.issue.number });
 
@@ -48,11 +47,11 @@ async function intake({ github, context, core }) {
 
 function failure(reason, detail) {
   const skipped = reason === 'unsafe' || reason === 'large';
-  return { verdict: skipped ? 'blocked' : 'unavailable', summary: detail || (Object.hasOwn(reasons, reason) ? reasons[reason] : reasons.missing),
-    configuration: 'Not verified.', action: skipped ? 'Preflight stopped before invoking the agent.' : 'Whether the target operation ran is unknown.',
-    expected: 'A completed functional comparison.', observed: 'No trustworthy comparison available.',
-    evidence: 'Workflow status only.', next: reason === 'auth' ? 'Check workflow token permissions and Copilot access or billing policy before reapplying the label.' : 'Review the workflow status and the scope or missing prerequisite before retrying.',
-    differences: 'Not applicable.', assumptions: 'None' };
+  const summary = detail || (Object.hasOwn(reasons, reason) ? reasons[reason] : reasons.missing);
+  const execution = skipped ? 'Preflight stopped before invoking the agent.' : 'Whether the target operation ran is unknown.';
+  const next = reason === 'auth' ? 'Check workflow token permissions and Copilot access or billing policy.' : 'Review the workflow status and the missing prerequisite before retrying.';
+  return { verdict: skipped ? 'blocked' : 'unavailable', summary,
+    findings: `${summary} ${execution}\n\n${next} There is no verified fix handoff.\n\n## Assumptions\n\nNone` };
 }
 
 function decode(encoded, reason, result) {
@@ -69,24 +68,29 @@ function decode(encoded, reason, result) {
     if (!text.startsWith('{') || !text.endsWith('}')) return failure(null, 'The CLI response had an unexpected outer format; a single JSON object was required.');
     const r = JSON.parse(text);
     if (!r || typeof r !== 'object' || !['reproduced','no-repro','blocked'].includes(r.verdict) ||
-        Object.keys(r).some(k => k !== 'verdict' && k !== 'summary' && !Object.hasOwn(fields, k))) return failure('schema');
-    for (const key of ['summary', ...Object.keys(fields)]) {
+        Object.keys(r).some(k => !['verdict', 'summary', 'findings'].includes(k))) return failure('schema');
+    for (const key of ['summary', 'findings']) {
       if (typeof r[key] === 'string') r[key] = r[key].replace(/\r\n/g, '\n');
       const s = r[key];
       if (typeof s !== 'string' || !s.trim()) return failure(null, `The ${key} field was missing, empty, or not text.`);
-      if (s.length > (key === 'summary' ? 350 : 4000)) return failure(null, `The ${key} field exceeded its length limit.`);
-      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|```|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure(null, `The ${key} field failed the publication safety check.`);
+      if (s.length > (key === 'summary' ? 350 : 18000)) return failure(null, `The ${key} field exceeded its length limit.`);
+      if (/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]|```|~~~|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) return failure(null, `The ${key} field failed the publication safety check.`);
       if (key === 'summary' && /[\r\n<>`[\]]/.test(s)) return failure(null, 'The summary was not a plain-text sentence.');
+    }
+    // Keep headings, lists, emphasis and inline code, but not active Markdown,
+    // references, raw HTML or character entities supplied by the agent.
+    if (/[<>\[\]]|&(?:#|[a-z][a-z\d]*;)/i.test(r.findings)) return failure(null, 'The findings contained unsupported Markdown.');
+    const [main, assumptions, ...extra] = r.findings.split(/^## Assumptions[ \t]*$/m);
+    if (!main.trim() || !assumptions?.trim() || extra.length || /^ {0,3}(?:#{1,6}(?:\s|$)|[-=]+[ \t]*$)/m.test(assumptions)) {
+      return failure(null, 'The findings must end with a nonempty Assumptions section.');
     }
     return r;
   } catch { return failure('json'); }
 }
 
 function format(r) {
-  // Literal sections prevent submitted detail from becoming Markdown links/HTML.
   const summary = r.summary.replace(/[\\*_~|!]/g, '\\$&');
-  const body = [marker, `# ${titles[r.verdict]}`, summary,
-    ...Object.entries(fields).map(([k, heading]) => `## ${heading}\n\n\`\`\`text\n${r[k]}\n\`\`\``)].join('\n\n');
+  const body = [marker, `# ${titles[r.verdict]}`, r.findings].join('\n\n');
   return { body, summary };
 }
 
