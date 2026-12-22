@@ -63,7 +63,7 @@ function decode(encoded) {
 
 function formatChecklist(rows) {
   const escape = s => s.replace(/[\\*_~|`!&]/g, '\\$&');
-  const lines = rows.map(r => `* ${r.needed ? '⚠️' : r.status === 'Provided' ? '✅' : '➖'} ${escape(r.field)}`);
+  const lines = rows.map(r => `* ${r.needed ? '⚠️' : r.status === 'Provided' ? '✅' : '⏭️'} ${escape(r.field)}`);
   const needed = rows.filter(r => r.needed);
   if (needed.length) lines.push('', 'Please provide the following missing information:', '', ...needed.map(r => `* ${escape(r.field)}${r.detail ? `: ${escape(r.detail)}` : ''}`));
   else lines.push('', '**Information status**', '', 'All information needed from the reporter for this triage step has been provided.');
