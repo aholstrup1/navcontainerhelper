@@ -10,6 +10,8 @@ const versionField = 'BCContainerHelper Version';
 const profile = fs.readFileSync(path.join(__dirname, '../issue-triage.agent.md'), 'utf8');
 const checklist = /^Checklist order: (.+)$/m.exec(profile)[1].trim().split(' | ');
 const marker = '<!-- fork-request-triage:v1 -->';
+const failureMarker = '<!-- fork-request-triage-unavailable:v1 -->';
+const failures = new Set(['encoding','size','json','file','missing','cli','safety','decision','row-count','row-shape','field','duplicate','text','status','environment','version','rejection','setup']);
 const owned = c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker + '\n');
 const params = ctx => ({ ...ctx.repo, issue_number: ctx.payload.issue.number });
 const requested = (ctx, issue) => ctx.payload.label?.name === request && issue.labels.some(l => l.name === request);
@@ -45,38 +47,40 @@ async function intake({ github, context, core }) {
 }
 
 function decode(encoded) {
-  const invalid = () => { throw new Error('No publishable triage decision.'); };
-  if (!encoded || encoded.length > 8000) invalid();
+  const invalid = code => { throw Object.assign(new Error(`Triage unavailable (${code}).`), { code }); };
+  if (!encoded) invalid('missing');
+  if (encoded.length > 8000) invalid('size');
   const bytes = Buffer.from(encoded, 'base64');
-  if (bytes.toString('base64') !== encoded) invalid();
+  if (bytes.toString('base64') !== encoded) invalid('encoding');
   let r;
-  try { r = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { invalid(); }
-  if (!r || Object.keys(r).some(k => !['behaviorBug','decision','reason','rows','similar'].includes(k)) || typeof r.behaviorBug !== 'boolean' || !outcomes.includes(r.decision)) invalid();
+  try { r = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { invalid('json'); }
+  if (!r || Object.keys(r).some(k => !['behaviorBug','decision','reason','rows','similar'].includes(k)) || typeof r.behaviorBug !== 'boolean' || !outcomes.includes(r.decision)) invalid('decision');
   function checkText(s, max) {
     if (typeof s !== 'string' || !s.trim() || s.length > max ||
-        /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>\[\]]|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) invalid();
+        /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>\[\]]|:\/\/|www\.|github\.com|#\d+|@[a-z\d]|[A-Z]:[\\/]|-----BEGIN|github_pat_|gh[pousr]_|Bearer\s+\S|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S/i.test(s)) invalid('text');
   }
   checkText(r.reason, 650);
   if (r.rows === null && r.decision === 'triage:blocked') return r;
-  if (!Array.isArray(r.rows) || r.rows.length !== checklist.length) invalid();
+  if (!Array.isArray(r.rows) || r.rows.length !== checklist.length) invalid('row-count');
   const names = new Set();
   for (const row of r.rows) {
-    if (!row || Object.keys(row).sort().join(',') !== 'detail,field,needed,status') invalid();
+    if (!row || Object.keys(row).sort().join(',') !== 'detail,field,needed,status') invalid('row-shape');
     checkText(row.field, 80);
     if (row.detail !== '') checkText(row.detail, 180);
-    if (row.needed && row.field === 'Docker, OS and BC artifact' && !row.detail.trim()) invalid();
-    if (!checklist.includes(row.field)) invalid();
+    if (row.needed && row.field === 'Docker, OS and BC artifact' && !row.detail.trim()) invalid('environment');
+    if (!checklist.includes(row.field)) invalid('field');
     const key = row.field.trim().toLowerCase();
-    if (names.has(key) || /\brejected\b|\b(?:triage|repro):/i.test(`${row.field} ${row.detail}`) ||
+    if (names.has(key)) invalid('duplicate');
+    if (/\brejected\b|\b(?:triage|repro):/i.test(`${row.field} ${row.detail}`) ||
         !['Provided','Missing','Not relevant'].includes(row.status) || typeof row.needed !== 'boolean' ||
-        (row.needed && row.status !== 'Missing')) invalid();
+        (row.needed && row.status !== 'Missing')) invalid('status');
     names.add(key);
   }
   if (r.behaviorBug) {
     const version = r.rows.find(row => row.field === versionField);
-    if (!version || !(version.status === 'Provided' || (version.status === 'Missing' && version.needed))) invalid();
+    if (!version || !(version.status === 'Provided' || (version.status === 'Missing' && version.needed))) invalid('version');
   }
-  if (r.decision === 'triage:rejected' && !r.rows.some(row => row.needed && row.field !== versionField)) invalid();
+  if (r.decision === 'triage:rejected' && !r.rows.some(row => row.needed && row.field !== versionField)) invalid('rejection');
   return r;
 }
 
@@ -117,21 +121,38 @@ function run(exe) {
     '--agent', 'issue-triage', '--trust-folder', '--no-ask-user', '--disable-builtin-mcps',
     '--secret-env-vars=GITHUB_TOKEN', '--available-tools=view,create',
     `--allow-tool=read(${input})`, `--allow-tool=write(${output})`,
-    '--no-auto-update', '--no-color', '--silent', '-p', prompt + historyPrompt,
+    '--no-auto-update', '--no-color', '--silent', '-p', prompt + historyPrompt +
+      ` Exact row names as a JSON array: ${JSON.stringify(checklist)}. The commas inside the last name are literal; it is ONE row. Status values must be exactly "Provided", "Missing" or "Not relevant", never icons. Use true/false booleans. A supplied affected-run version in the snapshot body counts as human evidence. Keep reason and detail free of paths, bracketed placeholders and line breaks.`,
   ], { cwd: dir, env, stdio: 'ignore', windowsHide: true });
   const result = collect(dir, child.status, env.GITHUB_TOKEN, encoded => {
-    try { decode(encoded); return null; } catch { return 'schema'; }
+    try { decode(encoded); return null; } catch (e) { return failures.has(e.code) ? e.code : 'decision'; }
   });
-  if (!result.report) throw new Error(`Triage unavailable (${result.reason}); no issue changes.`);
+  if (!result.report) {
+    const reason = failures.has(result.reason) ? result.reason : 'decision';
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `reason=${reason}\n`);
+    throw new Error(`Triage unavailable (${reason}).`);
+  }
   const report = decode(result.report);
   report.similar = ranked(report.similar, allowed);
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `report=${Buffer.from(JSON.stringify(report)).toString('base64')}\n`);
 }
 
 async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT) {
-  const r = decode(encoded);
   const p = params(context);
   if (!requested(context, (await github.rest.issues.get(p)).data)) return;
+  const comments = await github.paginate(github.rest.issues.listComments, { ...p, per_page: 100 });
+  const notice = comments.find(c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(failureMarker + '\n'));
+  let r;
+  try {
+    if (process.env.TRIAGE_JOB_RESULT && process.env.TRIAGE_JOB_RESULT !== 'success') throw { code: process.env.TRIAGE_FAILURE || 'setup' };
+    r = decode(encoded);
+  } catch (e) {
+    const code = failures.has(e.code) ? e.code : 'setup';
+    const body = `${failureMarker}\n**Triage unavailable.** No new assessment was published. Workflow diagnostic: \`${code}\`. A maintainer can remove and reapply the request label to retry.`;
+    if (notice) await github.rest.issues.updateComment({ ...context.repo, comment_id: notice.id, body });
+    else await github.rest.issues.createComment({ ...p, body });
+    return;
+  }
   if (r.rows !== null) {
     const similar = [];
     let searchStatus = 'Not checked';
@@ -149,7 +170,7 @@ async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT)
       }
     } catch { searchStatus = 'Unavailable'; console.warn('Optional similar-report verification unavailable.'); }
     const body = `${marker}\n${formatChecklist(r.rows, similar, searchStatus)}`;
-    const prior = (await github.paginate(github.rest.issues.listComments, { ...p, per_page: 100 })).find(owned);
+    const prior = comments.find(owned);
     if (prior) await github.rest.issues.updateComment({ ...context.repo, comment_id: prior.id, body });
     else await github.rest.issues.createComment({ ...p, body });
   }
@@ -158,6 +179,7 @@ async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT)
     if (outcomes.includes(l.name) && l.name !== r.decision) await github.rest.issues.removeLabel({ ...p, name: l.name });
   }
   await github.rest.issues.removeLabel({ ...p, name: request });
+  if (notice) await github.rest.issues.deleteComment({ ...context.repo, comment_id: notice.id });
 }
 
 if (require.main === module) run(process.argv[2]);

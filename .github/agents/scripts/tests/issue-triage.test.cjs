@@ -59,18 +59,31 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   const state=()=>[...labels].map(name=>({name}));
   const github={paginate:async()=>comments,rest:{issues:{
     get:async()=>({data:{labels:state()}}), listComments(){},
-    createComment:async({body})=>comments.push({id:2,user:{login:'github-actions[bot]'},body}),
-    updateComment:async({comment_id,body})=>{assert.equal(comment_id,2); comments[1].body=body;},
+    createComment:async({body})=>comments.push({id:Math.max(...comments.map(c=>c.id))+1,user:{login:'github-actions[bot]'},body}),
+    updateComment:async({comment_id,body})=>{comments.find(c=>c.id===comment_id).body=body;},
+    deleteComment:async({comment_id})=>{const index=comments.findIndex(c=>c.id===comment_id);assert.notEqual(index,-1);comments.splice(index,1);},
     addLabels:async p=>{p.labels.forEach(l=>labels.add(l));return {data:state()};},
     removeLabel:async({name})=>assert.ok(labels.delete(name)),
   }}};
-  await assert.rejects(publish({github,context},'bad'));
-  assert.equal(comments.length,1); assert.ok(labels.has('triage:blocked'));
+  await publish({github,context},'bad');
+  assert.equal(comments.length,2); assert.match(comments[1].body,/Triage unavailable/);
+  assert.deepEqual([...labels],['bug','repro:approved','triage:blocked','triage:request']);
+  const notice=comments[1];
+  await publish({github,context},'bad');
+  assert.equal(comments.length,2);
   await publish({github,context},encode(r));
+  assert.equal(comments.includes(notice),false);
   assert.deepEqual([...labels],['bug','repro:approved','triage:approved']);
   labels.add('triage:request');
   await publish({github,context},encode(missing));
   assert.equal(comments.length,2); assert.ok(comments[0].body.includes('previous repro'));
   assert.ok(comments[1].body.endsWith('**Please provide the following missing information:**\n\n* Repro steps: Name the transaction that failed to post.'));
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected']);
+  const lastValid=comments[1].body;
+  labels.add('triage:request');
+  await publish({github,context},encode({...r, rows:r.rows.slice(1)}));
+  assert.equal(comments[1].body,lastValid);
+  assert.match(comments[2].body,/`row-count`/);
+  assert.ok(comments[2].body.startsWith(notice.body.split('\n')[0]));
+  assert.deepEqual([...labels],['bug','repro:approved','triage:rejected','triage:request']);
 });

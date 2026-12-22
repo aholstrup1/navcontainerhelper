@@ -21,6 +21,7 @@ jobs:
     outputs:
       report: ${{ steps.agent.outputs.report }}
       candidates: ${{ steps.intake.outputs.candidates }}
+      reason: ${{ steps.agent.outputs.reason }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -55,7 +56,7 @@ jobs:
 
   publish:
     needs: triage
-    if: needs.triage.result == 'success' && needs.triage.outputs.report != ''
+    if: always() && !cancelled() && needs.triage.result != 'skipped' && github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'triage:request' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -71,6 +72,8 @@ jobs:
         env:
           TRIAGE_REPORT: ${{ needs.triage.outputs.report }}
           TRIAGE_CANDIDATES: ${{ needs.triage.outputs.candidates }}
+          TRIAGE_JOB_RESULT: ${{ needs.triage.result }}
+          TRIAGE_FAILURE: ${{ needs.triage.outputs.reason }}
         with:
           script: |
             const { publish } = require('./.github/agents/scripts/issue-triage.cjs');
