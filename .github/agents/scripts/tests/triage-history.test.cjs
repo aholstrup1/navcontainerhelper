@@ -28,7 +28,7 @@ test('keep agent relevance order, cap three, reject unsafe IDs/explanations and 
 
 test('publisher distinguishes matches, completed empty search and unavailable verification before closing', async () => {
   const current=make(7,'Own body',{labels:[ctx.payload.label]});
-  const output={decision:'triage:approved',behaviorBug:true,reason:'Trigger is clear.',rows:checklist.map(field=>field==='BCContainerHelper Version'
+  const output={decision:'triage:approved',kind:'bug',reason:'Trigger is clear.',rows:checklist.map(field=>field==='BCContainerHelper Version'
     ? {field,status:'Missing',needed:true,detail:'Version used in the failing run.'} : {field,status:'Not relevant',needed:false,detail:''}),
     similar:[4,3,7,9].map(number=>({number,explanation:'Same trigger and warning.'}))};
   const encoded=Buffer.from(JSON.stringify(output)).toString('base64');

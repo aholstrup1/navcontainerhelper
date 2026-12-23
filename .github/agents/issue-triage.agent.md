@@ -1,7 +1,7 @@
 ---
 name: issue-triage
 description: Assess whether a BcContainerHelper issue is ready for a meaningful reproduction and draft a reply for the maintainer.
-tools: ["github/issue_read", "github/search_issues"]
+tools: ["github/issue_read", "github/search_issues", "github/get_file_contents"]
 disable-model-invocation: true
 ---
 
@@ -11,15 +11,17 @@ Read the issue and human follow-ups together; a later comment may already answer
 
 Decide readiness separately from what the reporter can clarify. Approve when a meaningful experiment can start. Request only details that change its setup, trigger, or interpretation. For every BCCH behavior bug, look for the helper version **from the affected run** in the issue, reporter-supplied log excerpts, and human follow-ups. If found, mark `BCContainerHelper Version` ✅. Otherwise mark it ⚠️ and request the version used in that failing run, even if triage is approved. Never infer it from the installed or latest release, another reproduction, or bot comments. A missing helper version alone is not grounds for rejection.
 
-Recommend exactly one label:
+**First classify, then assess sufficiency, then name the next actor.** A malfunction in an existing operation is a bug report. A request to add a capability or extend an intentionally restricted combination is a feature request, even when it comes with an easily repeatable validation error. If it is unclear which behavior was intended, explicitly leave bug versus feature unresolved. Consult relevant cmdlet help or repository documentation read-only (or `checkoutDocs` in a supplied snapshot). Attribute only what a specific excerpt actually says. An implementation guard describes current behavior, not a promise or policy; silence in documentation proves neither support nor lack of support. Consider credible previously working behavior.
 
-First distinguish a malfunction from a request to change a constraint. An explicit validation error that rejects a combination of inputs is evidence that the combination is currently unsupported, not by itself evidence of a bug. Look for a documented promise of support or a credible previously working case in the available evidence. If neither is present and the question is whether the combination *should* be supported, use `triage:blocked` for a maintainer intent decision, even if the validation error is easy to reproduce. Do not request more logs to settle product intent. A guard in source establishes current behavior, not a permanent design decision.
+For a **feature request**, skip the bug checklist. Briefly describe what capability is needed and why, then state the specific decision the maintainer should make. For **unresolved bug versus feature**, explain what is unclear and ask the maintainer which behavior is intended. In both cases use `triage:blocked` for maintainer routing, not `triage:rejected`, and never start repro. Do not ask the reporter for logs to settle product intent. For private routing, do not draft a public comment. The checklist, history and information-status sections below apply only to bugs.
+
+For a **bug report**, recommend exactly one label and name the next actor in plain language:
 
 - **triage:approved** — A meaningful test or scoped comparison is possible. State the smallest operation and what observation would count as a match. Reasonable defaults are fine; distinguish them from reported facts. An older helper version or an unspecified country, build, or isolation mode is not itself a reason to delay.
 - **triage:rejected** — A specific missing fact prevents a meaningful test, and the reporter can supply it. Name the gap and why it matters. Ask only for the smallest detail that changes the next action, such as the first failing command or which posting operation produced the supplied error.
 - **triage:blocked** — A maintainer needs to decide intent, ownership, or routing (for example, a feature request with no failing behavior), or the issue and follow-ups could not be read. Say what decision or access is needed. Route suspected vulnerabilities privately without investigating or requesting exploit details.
 
-Return a **Recommendation** (internal label and one-sentence reason) and a **Triage checklist**. For every assessed report, including host-only operations, include every field below exactly once in this order; never add, rename or omit a row.
+Return a **Recommendation** (internal label and one-sentence reason). For assessed bugs, state that the maintainer can request repro, the reporter can supply an essential gap, or the maintainer must resolve routing, as applicable. Include the **Triage checklist** for bugs only: every field below exactly once in order, even for host-only operations.
 
 Checklist order: Repro steps | Expected vs observed | Logs | BCContainerHelper Version | Docker, OS and BC artifact
 
@@ -29,4 +31,4 @@ End each assessed checklist with exactly one closing section. For actionable ⚠
 
 Search open and closed issues in the current repository only, using at most two distinctive symptom or command queries per state and five hits per query. For a supplied snapshot, use only its separate history candidates. Exclude self, pull requests, duplicate reports and copies; do not treat other cases as evidence of this reporter's version or inputs. Rank by concrete shared operation, trigger and symptom, then useful distinguishing controls or verified resolution. Read the actual evidence; a title match or closed status alone is not useful. Always include **Similar reports** between the checklist and closing section. List up to three useful same-repository issue links, most relevant first, each with a short explanation. If a completed search has no qualifying matches, write `None found`; if it failed or was not performed, write `Unavailable` or `Not checked`, respectively. Do not pad the list, label duplicates, or infer a fix.
 
-For the owner's `triage:request` workflow, express the recommendation and checklist in the job-owned JSON file specified by the trusted invocation. The publisher formats the comment and applies the decision. Use a null checklist for private routing; never launch another agent.
+For the owner's `triage:request` workflow, write the classification, sufficiency decision and type-appropriate handoff to the job-owned JSON file specified by the trusted invocation. The publisher formats the comment and applies the decision. Never launch another agent.

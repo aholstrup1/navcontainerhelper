@@ -8,9 +8,9 @@ const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const reported = {field:'BCContainerHelper Version',status:'Provided',detail:'',needed:false};
 const versionAsk = {field:'BCContainerHelper Version',status:'Missing',detail:'The helper version used in the failing pipeline run.',needed:true};
 const rows = (...overrides) => checklist.map(field => overrides.find(r=>r.field===field) || {field,status:'Not relevant',detail:'',needed:false});
-const r = { behaviorBug:true, decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:rows(
+const r = { kind:'bug', decision:'triage:approved', reason:'The operation and expected warning are clear.', rows:rows(
   {field:'Repro steps',status:'Provided',detail:'A comma in the app name.',needed:false}, reported) };
-const missing = {behaviorBug:true, decision:'triage:rejected',reason:'The posting action determines what to test.',rows:rows(
+const missing = {kind:'bug', decision:'triage:rejected',reason:'The posting action determines what to test.',rows:rows(
   {field:'Repro steps',status:'Missing',detail:'Name the transaction that failed to post.',needed:true}, reported)};
 const context = {repo:{owner:'aholstrup1',repo:'navcontainerhelper'}, payload:{issue:{number:5},label:{name:'triage:request'}}};
 
@@ -91,4 +91,27 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   assert.equal(comments[1].body,lastValid);
   assert.doesNotMatch(comments[2].body,/Triage checklist|triage:rejected/);
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected','triage:request']);
+  for (const [kind,reason,nextAction,heading] of [
+    ['feature','Selecting this combination would let builds stay on one major.','Decide whether to support this combination.','Feature request'],
+    ['uncertain','The expected behavior for this combination is unclear.','Should this selection accept a major version?','Unclear whether this is a bug or a feature request'],
+  ]) {
+    labels.add('triage:request');
+    const routing={kind,reason,nextAction,decision:'triage:blocked',rows:null};
+    assert.throws(()=>decode(encode({...routing,decision:'triage:approved'})));
+    await publish({github,context},encode(routing));
+    assert.ok(comments[1].body.includes(`### ${heading}\n\n${reason}`));
+    assert.ok(comments[1].body.endsWith(`**Next step — maintainer:** ${nextAction}`));
+    assert.doesNotMatch(comments[1].body,/Triage checklist|provide the following/);
+    assert.deepEqual([...labels],['bug','repro:approved','triage:blocked']);
+  }
+});
+
+test('checkout context supplies actual cmdlet help but never interprets missing documentation as policy', () => {
+  const {documentation}=require('../triage-docs.cjs');
+  const input={title:'Artifact selection',body:'Get-BCArtifactUrl -Version 29 -Select Weekly',followups:[]};
+  const docs=documentation(input);
+  const help=docs.find(d=>d.source==='Artifacts/Get-BCArtifactUrl.ps1');
+  assert.match(help.excerpt,/Weekly only works with Sandbox artifacts/);
+  assert.doesNotMatch(help.excerpt,/throw |cannot specify version/i);
+  assert.deepEqual(documentation({...input,body:'Unknown-ImaginaryCommand'}),[]);
 });
