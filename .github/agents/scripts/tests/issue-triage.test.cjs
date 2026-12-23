@@ -85,5 +85,10 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   assert.equal(comments[1].body,lastValid);
   assert.match(comments[2].body,/`row-count`/);
   assert.ok(comments[2].body.startsWith(notice.body.split('\n')[0]));
+  const invalid = encode({...r, rows:r.rows.slice(1)});
+  await publish({github,context}, invalid);
+  assert.equal(comments.length,3);
+  assert.equal(comments[1].body,lastValid);
+  assert.doesNotMatch(comments[2].body,/Triage checklist|triage:rejected/);
   assert.deepEqual([...labels],['bug','repro:approved','triage:rejected','triage:request']);
 });

@@ -13,6 +13,8 @@ Decide readiness separately from what the reporter can clarify. Approve when a m
 
 Recommend exactly one label:
 
+First distinguish a malfunction from a request to change a constraint. An explicit validation error that rejects a combination of inputs is evidence that the combination is currently unsupported, not by itself evidence of a bug. Look for a documented promise of support or a credible previously working case in the available evidence. If neither is present and the question is whether the combination *should* be supported, use `triage:blocked` for a maintainer intent decision, even if the validation error is easy to reproduce. Do not request more logs to settle product intent. A guard in source establishes current behavior, not a permanent design decision.
+
 - **triage:approved** — A meaningful test or scoped comparison is possible. State the smallest operation and what observation would count as a match. Reasonable defaults are fine; distinguish them from reported facts. An older helper version or an unspecified country, build, or isolation mode is not itself a reason to delay.
 - **triage:rejected** — A specific missing fact prevents a meaningful test, and the reporter can supply it. Name the gap and why it matters. Ask only for the smallest detail that changes the next action, such as the first failing command or which posting operation produced the supplied error.
 - **triage:blocked** — A maintainer needs to decide intent, ownership, or routing (for example, a feature request with no failing behavior), or the issue and follow-ups could not be read. Say what decision or access is needed. Route suspected vulnerabilities privately without investigating or requesting exploit details.

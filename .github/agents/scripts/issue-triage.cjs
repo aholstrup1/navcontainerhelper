@@ -122,7 +122,7 @@ function run(exe) {
     '--secret-env-vars=GITHUB_TOKEN', '--available-tools=view,create',
     `--allow-tool=read(${input})`, `--allow-tool=write(${output})`,
     '--no-auto-update', '--no-color', '--silent', '-p', prompt + historyPrompt +
-      ` Exact row names as a JSON array: ${JSON.stringify(checklist)}. The commas inside the last name are literal; it is ONE row. Status values must be exactly "Provided", "Missing" or "Not relevant", never icons. Use true/false booleans. A supplied affected-run version in the snapshot body counts as human evidence. Keep reason and detail free of paths, bracketed placeholders and line breaks.`,
+      ` Apply the profile's contract/intent check before approving a reproducible error. If the operation explicitly rejects an unsupported combination and no support promise or regression is evidenced, route the requested behavior change to a maintainer (triage:blocked); more logs do not resolve intent. Exact row names as a JSON array: ${JSON.stringify(checklist)}. The commas inside the last name are literal; it is ONE row. Status values must be exactly "Provided", "Missing" or "Not relevant", never icons. Use true/false booleans. A supplied affected-run version in the snapshot body counts as human evidence. Keep reason and detail free of paths, bracketed placeholders and line breaks.`,
   ], { cwd: dir, env, stdio: 'ignore', windowsHide: true });
   const result = collect(dir, child.status, env.GITHUB_TOKEN, encoded => {
     try { decode(encoded); return null; } catch (e) { return failures.has(e.code) ? e.code : 'decision'; }
