@@ -180,11 +180,11 @@ async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT)
         if (eligible(data) && data.html_url === url) similar.push({ ...i, url });
       }
     } catch { searchStatus = 'Unavailable'; console.warn('Optional similar-report verification unavailable.'); }
-    body = `${marker}\n**Category:** Bug\n\n${formatChecklist(r.rows, similar, searchStatus)}`;
+    body = `${marker}\n### Category: Bug\n\n${formatChecklist(r.rows, similar, searchStatus)}`;
   } else if (r.nextAction) {
     const escape = s => s.replace(/[\\*_~|`!&]/g, '\\$&');
     const category = r.kind === 'feature' ? 'Feature request' : 'Unclear (bug or feature request)';
-    body = `${marker}\n**Category:** ${category}\n\n${escape(r.reason)}\n\n**Next step — maintainer:** ${escape(r.nextAction)}`;
+    body = `${marker}\n### Category: ${category}\n\n${escape(r.reason)}\n\n**Next step — maintainer:** ${escape(r.nextAction)}`;
   }
   if (body) {
     const prior = comments.find(owned);

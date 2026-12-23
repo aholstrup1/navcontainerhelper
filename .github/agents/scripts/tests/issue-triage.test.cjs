@@ -73,7 +73,7 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
   assert.equal(comments.length,2);
   await publish({github,context},encode(r));
   assert.equal(comments.includes(notice),false);
-  assert.ok(comments[1].body.startsWith('<!-- fork-request-triage:v1 -->\n**Category:** Bug\n\n### Triage checklist'));
+  assert.ok(comments[1].body.startsWith('<!-- fork-request-triage:v1 -->\n### Category: Bug\n\n### Triage checklist'));
   assert.doesNotMatch(comments[1].body,/maintainer|request reproduction/i);
   assert.deepEqual([...labels],['bug','repro:approved','triage:approved']);
   labels.add('triage:request');
@@ -101,7 +101,7 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
     const routing={kind,reason,nextAction,decision:'triage:blocked',rows:null};
     assert.throws(()=>decode(encode({...routing,decision:'triage:approved'})));
     await publish({github,context},encode(routing));
-    assert.ok(comments[1].body.startsWith(`<!-- fork-request-triage:v1 -->\n**Category:** ${heading}\n\n${reason}`));
+    assert.ok(comments[1].body.startsWith(`<!-- fork-request-triage:v1 -->\n### Category: ${heading}\n\n${reason}`));
     assert.ok(comments[1].body.endsWith(`**Next step — maintainer:** ${nextAction}`));
     assert.doesNotMatch(comments[1].body,/Triage checklist|provide the following/);
     assert.deepEqual([...labels],['bug','repro:approved','triage:blocked']);
