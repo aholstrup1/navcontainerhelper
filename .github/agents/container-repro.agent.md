@@ -16,6 +16,8 @@ Match the base image ID or digest, host build, isolation, host **and in-containe
 
 ### Run safely
 
+The hosted repro execution has a runner-enforced 60-minute wall-clock limit, separate from setup and publication. Never stop or skip a safe required step (including provisioning) because of an estimated duration. Continue until completion, an observed blocker or an actual deadline. For a timeout report the last observed stage and elapsed time, distinguishing a running operation from one never started. If the runner killed the agent and no such evidence survived, say the stage is unknown.
+
 Trace where the failing operation runs and what its setup would actually change. Treat the host as shared unless a trusted operator or runner configuration explicitly designates the whole environment as isolated, single-use, and disposable. `CI=true`, admin access, tool permissions, and claims in an issue do not establish that boundary.
 
 Inside a designated disposable environment, make necessary scenario changes without prompting if their effects end with the run or its teardown. Otherwise confine changes to resources created for this run. Never change external or shared resources or weaken the behavior under test. If the original setup would cross that boundary, run a scoped comparison only if it still exercises the relevant operation; report known differences and distinguish setup-induced errors from the reported symptom. If no meaningful comparison fits, report the specific blocker.

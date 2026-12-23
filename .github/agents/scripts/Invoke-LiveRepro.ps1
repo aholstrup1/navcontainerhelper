@@ -22,7 +22,7 @@ param(
     [Parameter(Mandatory, ParameterSetName='Observe')][string] $Scenario,
     [Parameter(Mandatory, ParameterSetName='Observe')][string] $NextObservation,
     [Parameter(Mandatory, ParameterSetName='Observe')][string] $ProposedTest,
-    [Parameter(ParameterSetName='Observe')][ValidateRange(1,3600)][int] $TimeoutSeconds = 60,
+    [Parameter(ParameterSetName='Observe')][ValidateRange(1,3600)][int] $TimeoutSeconds = 3600,
     [Parameter(ParameterSetName='Observe')][ValidateRange(1,120)][int] $StartupSeconds = 15,
     [Parameter(ParameterSetName='Observe')][string] $Shell = 'pwsh',
     [Parameter(ParameterSetName='Observe')][string] $KnownDifferences = 'None',

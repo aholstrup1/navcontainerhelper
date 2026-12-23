@@ -13,14 +13,14 @@ jobs:
   repro:
     if: github.repository == 'aholstrup1/navcontainerhelper' && github.event.label.name == 'repro:request' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: windows-2022
-    timeout-minutes: 50
+    timeout-minutes: 85
     permissions:
       contents: read
       issues: read
       copilot-requests: write
     outputs:
       report: ${{ steps.agent.outputs.report }}
-      reason: ${{ steps.agent.outputs.reason || steps.intake.outputs.reason }}
+      reason: ${{ steps.deadline.outputs.reason || steps.agent.outputs.reason || steps.intake.outputs.reason }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -33,6 +33,7 @@ jobs:
             await intake({ github, context, core });
       - name: Provide BCCH and the pinned Copilot CLI
         if: steps.intake.outputs.ready == 'true'
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -44,7 +45,7 @@ jobs:
       - name: Run the repro agent once (private output)
         id: agent
         if: steps.intake.outputs.ready == 'true'
-        timeout-minutes: 40
+        timeout-minutes: 60
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -54,8 +55,19 @@ jobs:
           if (!$env:GITHUB_TOKEN) { 'reason=auth' >> $env:GITHUB_OUTPUT; exit 0 }
           $exe = @(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'repro-cli') -Recurse -File -Filter copilot.exe)
           if ($exe.Count -ne 1) { throw 'Expected one pinned CLI executable.' }
+          "REPRO_STARTED_S=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
           node .github/agents/scripts/run-issue-repro.cjs $exe[0].FullName
           exit $LASTEXITCODE
+      - name: Record elapsed execution when the runner stops the agent
+        id: deadline
+        if: always() && steps.agent.outcome != 'success' && steps.agent.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          if ($env:REPRO_STARTED_S) {
+            $elapsed = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:REPRO_STARTED_S
+            Write-Host "Repro agent execution step ended without success after $elapsed seconds."
+            if ($elapsed -ge 3600) { 'reason=deadline' >> $env:GITHUB_OUTPUT }
+          }
 
   publish:
     needs: repro

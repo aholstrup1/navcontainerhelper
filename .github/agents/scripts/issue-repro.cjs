@@ -30,6 +30,7 @@ const reasons = {
   summary: 'The comment summary was missing, too long, or not plain text.',
   findings: 'The detailed findings were missing or exceeded the publication limit.',
   setup: 'The read-only job did not finish normally; setup, execution, or its time budget blocked a verdict.',
+  deadline: 'The repro execution step reached the 60-minute deadline without a validated report. The last target operation and its result are unknown.',
 };
 const owned = c => c.user?.login === bot && c.body?.startsWith(marker + '\n');
 const issueParams = ctx => ({ ...ctx.repo, issue_number: ctx.payload.issue.number });
@@ -68,7 +69,7 @@ function failure(reason, detail) {
 }
 
 function decode(encoded, reason, result) {
-  if (result !== 'success') return failure('setup');
+  if (result !== 'success') return failure(reason === 'deadline' ? 'deadline' : 'setup');
   if (reason || !encoded) return failure(reason || 'missing');
   if (encoded.length > 33000) return failure('size');
   try {

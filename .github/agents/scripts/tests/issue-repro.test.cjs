@@ -12,6 +12,14 @@ const report = { verdict: 'reproduced', summary: 'One path produced two warnings
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 }, label: { name: 'repro:request' } } };
 
+test('only an observed elapsed deadline is reported as such, never as a tested verdict', () => {
+  const killed = decode(encode(report), 'deadline', 'failure');
+  assert.equal(killed.verdict, 'unavailable');
+  assert.match(killed.summary, /60-minute deadline/);
+  assert.match(killed.findings, /unknown/);
+  assert.equal(decode('', '', 'failure').reason, 'setup');
+});
+
 test('only complete reports yield a verdict; failing or rejected reports do not infer execution status', () => {
   for (const [verdict, fixReady, expected] of [['reproduced',true,'approved'],['reproduced',false,'blocked'],['no-repro',false,'rejected'],['blocked',false,'blocked']]) {
     const r = decode(encode({ ...report, verdict, fixReady, operationReached: verdict !== 'blocked',
