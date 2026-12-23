@@ -606,6 +606,31 @@ function GetExtendedErrorMessage {
     $message
 }
 
+function Get-AppFileList {
+    Param(
+        [string] $appFiles
+    )
+
+    if (!$appFiles) {
+        return
+    }
+
+    if (Test-Path $appFiles) {
+        return $appFiles
+    }
+
+    $files = @($appFiles.Split(',').Trim() | Where-Object { $_ })
+    foreach ($file in $files) {
+        $appId = [Guid]::Empty
+        if ($file -notlike "http://*" -and $file -notlike "https://*" -and
+            ![Guid]::TryParse($file, [ref] $appId) -and !(Test-Path $file)) {
+            # A missing path can contain commas. Use arrays for ambiguous lists.
+            return $appFiles
+        }
+    }
+    $files
+}
+
 function CopyAppFilesToFolder {
     Param(
         $appFiles,
@@ -613,9 +638,7 @@ function CopyAppFilesToFolder {
     )
 
     if ($appFiles -is [String]) {
-        if (!(Test-Path $appFiles)) {
-            $appFiles = @($appFiles.Split(',').Trim() | Where-Object { $_ })
-        }
+        $appFiles = @(Get-AppFileList -appFiles $appFiles)
     }
     if (!(Test-Path $folder)) {
         New-Item -Path $folder -ItemType Directory | Out-Null

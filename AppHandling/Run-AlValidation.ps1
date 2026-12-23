@@ -3,6 +3,7 @@
   Run AL Validation
  .Description
   Run AL Validation
+  For app file parameters, use arrays for lists containing missing paths or comma-containing entries.
  .Parameter containerName
   Name of the validation container. Default is bcserver.
  .Parameter imageName
@@ -210,9 +211,9 @@ if ($memoryLimit -eq "") {
 $assignPremiumPlan = $false
 $tenant = "default"
 
-if ($installApps                    -is [String]) { $installApps = @($installApps.Split(',').Trim() | Where-Object { $_ }) }
-if ($previousApps                   -is [String]) { $previousApps = @($previousApps.Split(',').Trim() | Where-Object { $_ }) }
-if ($apps                           -is [String]) { $apps = @($apps.Split(',').Trim()  | Where-Object { $_ }) }
+if ($installApps                    -is [String]) { $installApps = @(Get-AppFileList -appFiles $installApps) }
+if ($previousApps                   -is [String]) { $previousApps = @(Get-AppFileList -appFiles $previousApps) }
+if ($apps                           -is [String]) { $apps = @(Get-AppFileList -appFiles $apps) }
 if ($countries                      -is [String]) { $countries = @($countries.Split(',').Trim() | Where-Object { $_ }) }
 if ($affixes                        -is [String]) { $affixes = @($affixes.Split(',').Trim() | Where-Object { $_ }) }
 if ($supportedCountries             -is [String]) { $supportedCountries = @($supportedCountries.Split(',').Trim() | Where-Object { $_ }) }

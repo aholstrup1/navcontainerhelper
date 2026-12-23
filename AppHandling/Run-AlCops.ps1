@@ -3,6 +3,7 @@
   Run AL Cops
  .Description
   Run AL Cops
+  For app file parameters, use arrays for lists containing missing paths or comma-containing entries.
  .Parameter containerName
   Name of the validation container. Default is bcserver.
  .Parameter credential
@@ -68,8 +69,8 @@ function Run-AlCops {
     $telemetryScope = InitTelemetryScope -name $MyInvocation.InvocationName -parameterValues $PSBoundParameters -includeParameters @()
     try {
 
-        if ($previousApps -is [String]) { $previousApps = @($previousApps.Split(',').Trim() | Where-Object { $_ }) }
-        if ($apps -is [String]) { $apps = @($apps.Split(',').Trim()  | Where-Object { $_ }) }
+        if ($previousApps -is [String]) { $previousApps = @(Get-AppFileList -appFiles $previousApps) }
+        if ($apps -is [String]) { $apps = @(Get-AppFileList -appFiles $apps) }
         if ($affixes -is [String]) { $affixes = @($affixes.Split(',').Trim() | Where-Object { $_ }) }
         if ($supportedCountries -is [String]) { $supportedCountries = @($supportedCountries.Split(',').Trim() | Where-Object { $_ }) }
         $supportedCountries = $supportedCountries | Where-Object { $_ } | ForEach-Object { getCountryCode -countryCode $_ }

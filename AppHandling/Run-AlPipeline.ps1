@@ -3,6 +3,7 @@
   Run AL Pipeline
  .Description
   Run AL Pipeline
+  For app file parameters, use arrays for lists containing missing paths or comma-containing entries.
  .Parameter pipelineName
   The name of the pipeline or project.
  .Parameter baseFolder
@@ -962,9 +963,9 @@ if ($memoryLimit -eq "") {
     $memoryLimit = "8G"
 }
 
-if ($installApps                    -is [String]) { $installApps = @($installApps.Split(',').Trim() | Where-Object { $_ }) }
-if ($installTestApps                -is [String]) { $installTestApps = @($installTestApps.Split(',').Trim() | Where-Object { $_ }) }
-if ($previousApps                   -is [String]) { $previousApps = @($previousApps.Split(',').Trim() | Where-Object { $_ }) }
+if ($installApps                    -is [String]) { $installApps = @(Get-AppFileList -appFiles $installApps) }
+if ($installTestApps                -is [String]) { $installTestApps = @(Get-AppFileList -appFiles $installTestApps) }
+if ($previousApps                   -is [String]) { $previousApps = @(Get-AppFileList -appFiles $previousApps) }
 if ($appFolders                     -is [String]) { $appFolders = @($appFolders.Split(',').Trim()  | Where-Object { $_ }) }
 if ($testFolders                    -is [String]) { $testFolders = @($testFolders.Split(',').Trim() | Where-Object { $_ }) }
 if ($bcptTestFolders                -is [String]) { $bcptTestFolders = @($bcptTestFolders.Split(',').Trim() | Where-Object { $_ }) }
