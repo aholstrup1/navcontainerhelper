@@ -98,13 +98,16 @@ test('valid outcomes consume only triage labels and upsert only the triage bot r
     ['uncertain','The expected behavior for this combination is unclear.','Should this selection accept a major version?','Unclear (bug or feature request)'],
   ]) {
     labels.add('triage:request');
-    const routing={kind,reason,nextAction,decision:'triage:blocked',rows:null};
+    const decision=kind==='feature'?'feature request':'triage:blocked';
+    const routing={kind,reason,nextAction,decision,rows:null};
     assert.throws(()=>decode(encode({...routing,decision:'triage:approved'})));
+    assert.throws(()=>decode(encode({...routing,decision:kind==='feature'?'triage:blocked':'feature request'})));
+    assert.throws(()=>decode(encode({...r,decision:'feature request'})));
     await publish({github,context},encode(routing));
     assert.ok(comments[1].body.startsWith(`<!-- fork-request-triage:v1 -->\n### ${heading}\n\n${reason}`));
     assert.ok(comments[1].body.endsWith(`**Next step — maintainer:** ${nextAction}`));
     assert.doesNotMatch(comments[1].body,/Triage checklist|provide the following/);
-    assert.deepEqual([...labels],['bug','repro:approved','triage:blocked']);
+    assert.deepEqual([...labels],['bug','repro:approved',decision]);
   }
 });
 
