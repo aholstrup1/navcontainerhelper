@@ -6,11 +6,21 @@ const path = require('node:path');
 const { decode, format, intake, publish, disposition } = require('../issue-repro.cjs');
 
 const report = { verdict: 'reproduced', summary: 'One path produced two warnings.',
+  execution: 'host-operation', runtimeEvidence: 'The real file copy helper was called with a temporary path.',
   operationReached: true, fixReady: true, observation: 'One missing path yielded two warnings.',
   correction: 'Keep a single path intact in the copy helper.', assertion: 'Expect one warning containing the entire path.',
   findings: 'The helper emitted **two warnings** for one missing path; the existing-file control copied normally.\n\nReplay with `demo, app.app`. Assert one warning preserves the entire path. This did not test the pipeline.\n\n## Assumptions\n\nNone' };
 const encode = r => Buffer.from(JSON.stringify(r)).toString('base64');
 const context = { repo: { owner: 'aholstrup1', repo: 'navcontainerhelper' }, payload: { issue: { number: 5 }, label: { name: 'repro:request' } } };
+
+test('a replaced runtime boundary cannot earn a tested outcome; a scoped blocker retains its evidence', () => {
+  for (const execution of ['not-run','stubbed-boundary']) {
+    assert.equal(decode(encode({...report,execution}), '', 'success').verdict,'unavailable');
+    const r=decode(encode({...report,execution,verdict:'blocked',operationReached:false,fixReady:false,correction:'',assertion:''}), '', 'success');
+    assert.equal(disposition(r).label,'repro:blocked');
+  }
+  assert.equal(decode(encode({...report,execution:'live-boundary',runtimeEvidence:'Real export created a package at the requested destination.'}), '', 'success').verdict,'reproduced');
+});
 
 test('only an observed elapsed deadline is reported as such, never as a tested verdict', () => {
   const killed = decode(encode(report), 'deadline', 'failure');

@@ -82,15 +82,17 @@ function decode(encoded, reason, result) {
     if (!text.startsWith('{') || !text.endsWith('}')) return failure(null, 'The CLI response had an unexpected outer format; a single JSON object was required.');
     const r = JSON.parse(text);
     if (!r || typeof r !== 'object' || !['reproduced','no-repro','blocked'].includes(r.verdict) ||
-        Object.keys(r).some(k => !['verdict', 'operationReached', 'fixReady', 'observation', 'correction', 'assertion', 'summary', 'findings'].includes(k))) return failure('schema');
+        Object.keys(r).some(k => !['verdict', 'operationReached', 'execution', 'runtimeEvidence', 'fixReady', 'observation', 'correction', 'assertion', 'summary', 'findings'].includes(k))) return failure('schema');
+    if (!['host-operation','live-boundary','stubbed-boundary','not-run'].includes(r.execution) ||
+        (['stubbed-boundary','not-run'].includes(r.execution) && r.verdict !== 'blocked')) return failure('schema');
     if (r.operationReached !== (r.verdict !== 'blocked') || typeof r.fixReady !== 'boolean' ||
         (r.fixReady && r.verdict !== 'reproduced')) return failure('schema');
     // Machine evidence is never inferred from the Markdown. Only fix-ready
     // matches supply a specific correction and verification assertion.
-    for (const key of ['observation', 'correction', 'assertion']) {
+    for (const key of ['observation', 'runtimeEvidence', 'correction', 'assertion']) {
       const s = r[key];
       if (typeof s !== 'string' || s.length > 1000 ||
-          ((key === 'observation' || r.fixReady) ? (!s.trim() || /^(?:none|unknown|n\/a|tbd)\.?$/i.test(s.trim())) : s !== '')) return failure('schema');
+          ((key === 'observation' || key === 'runtimeEvidence' || r.fixReady) ? (!s.trim() || /^(?:none|unknown|n\/a|tbd)\.?$/i.test(s.trim())) : s !== '')) return failure('schema');
       if (unsafeText(s)) return failure('safety');
     }
     for (const key of ['summary', 'findings']) {
