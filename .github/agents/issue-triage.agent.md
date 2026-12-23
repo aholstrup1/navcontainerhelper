@@ -15,13 +15,13 @@ Decide readiness separately from what the reporter can clarify. Approve when a m
 
 For a **feature request**, skip the bug checklist. Briefly describe what capability is needed and why, then state the specific decision the maintainer should make. For **unresolved bug versus feature**, explain what is unclear and ask the maintainer which behavior is intended. In both cases use `triage:blocked` for maintainer routing, not `triage:rejected`, and never start repro. Do not ask the reporter for logs to settle product intent. For private routing, do not draft a public comment. The checklist, history and information-status sections below apply only to bugs.
 
-For a **bug report**, recommend exactly one label and name the next actor in plain language:
+For a **bug report**, recommend exactly one label internally:
 
 - **triage:approved** — A meaningful test or scoped comparison is possible. State the smallest operation and what observation would count as a match. Reasonable defaults are fine; distinguish them from reported facts. An older helper version or an unspecified country, build, or isolation mode is not itself a reason to delay.
 - **triage:rejected** — A specific missing fact prevents a meaningful test, and the reporter can supply it. Name the gap and why it matters. Ask only for the smallest detail that changes the next action, such as the first failing command or which posting operation produced the supplied error.
 - **triage:blocked** — A maintainer needs to decide intent, ownership, or routing (for example, a feature request with no failing behavior), or the issue and follow-ups could not be read. Say what decision or access is needed. Route suspected vulnerabilities privately without investigating or requesting exploit details.
 
-Return a **Recommendation** (internal label and one-sentence reason). For assessed bugs, state that the maintainer can request repro, the reporter can supply an essential gap, or the maintainer must resolve routing, as applicable. Include the **Triage checklist** for bugs only: every field below exactly once in order, even for host-only operations.
+Return a **Recommendation** (internal label and one-sentence reason). Start the public comment with only `**Category:** Bug`, `**Category:** Feature request`, or `**Category:** Unclear (bug or feature request)` on its own line. For bugs, follow it directly with the checklist; do not narrate who should request reproduction or what a maintainer can do next. Include the **Triage checklist** for bugs only: every field below exactly once in order, even for host-only operations.
 
 Checklist order: Repro steps | Expected vs observed | Logs | BCContainerHelper Version | Docker, OS and BC artifact
 

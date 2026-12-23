@@ -71,7 +71,7 @@ function decode(encoded) {
     if (r.kind === 'uncertain' && !r.nextAction.trimEnd().endsWith('?')) invalid('decision');
     return r;
   }
-  if (r.nextAction !== undefined) invalid('decision'); // Bug next actor follows the decision.
+  if (r.nextAction !== undefined) invalid('decision');
   if (r.rows === null && r.decision === 'triage:blocked') return r;
   if (!Array.isArray(r.rows) || r.rows.length !== checklist.length) invalid('row-count');
   const names = new Set();
@@ -180,12 +180,11 @@ async function publish({ github, context }, encoded = process.env.TRIAGE_REPORT)
         if (eligible(data) && data.html_url === url) similar.push({ ...i, url });
       }
     } catch { searchStatus = 'Unavailable'; console.warn('Optional similar-report verification unavailable.'); }
-    const next = {'triage:approved':'A maintainer can request reproduction now.', 'triage:rejected':'The reporter can provide the missing details so a maintainer can reassess.', 'triage:blocked':'A maintainer needs to review the routing before reproduction.'};
-    body = `${marker}\n**Bug report** — ${next[r.decision]}\n\n${formatChecklist(r.rows, similar, searchStatus)}`;
+    body = `${marker}\n**Category:** Bug\n\n${formatChecklist(r.rows, similar, searchStatus)}`;
   } else if (r.nextAction) {
     const escape = s => s.replace(/[\\*_~|`!&]/g, '\\$&');
-    const title = r.kind === 'feature' ? 'Feature request' : 'Unclear whether this is a bug or a feature request';
-    body = `${marker}\n### ${title}\n\n${escape(r.reason)}\n\n**Next step — maintainer:** ${escape(r.nextAction)}`;
+    const category = r.kind === 'feature' ? 'Feature request' : 'Unclear (bug or feature request)';
+    body = `${marker}\n**Category:** ${category}\n\n${escape(r.reason)}\n\n**Next step — maintainer:** ${escape(r.nextAction)}`;
   }
   if (body) {
     const prior = comments.find(owned);
